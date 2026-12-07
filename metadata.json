@@ -1,0 +1,6 @@
+{
+  "name": "Zamfara Skills Hub",
+  "description": "Digital learning, skills development, and career opportunities platform for young people in Zamfara State.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,151 @@
+{
+  "users": [
+    {
+      "id": "usr_demo_hafsat",
+      "fullName": "KHADIJA AMINU",
+      "email": "kaminu0420@gmail.com",
+      "phone": "+2349066740420",
+      "lga": "Gusau",
+      "bio": "Computer science student exploring mobile interface design and frontend web engineering.",
+      "avatar": "preset:emerald",
+      "interests": [
+        "UI/UX Design",
+        "Web Development",
+        "Cybersecurity"
+      ],
+      "onboardingCompleted": true,
+      "notificationPrefs": {
+        "newCourses": true,
+        "learningReminders": true,
+        "opportunities": true,
+        "communityUpdates": true
+      },
+      "enrolledCourseIds": [
+        "uiux-foundations",
+        "webdev-html-css-ts"
+      ],
+      "completedLessonIds": {
+        "uiux-foundations": [
+          "uiux-1",
+          "uiux-2"
+        ],
+        "webdev-html-css-ts": [
+          "web-1"
+        ]
+      },
+      "certificates": [],
+      "savedOpportunityIds": [
+        "opp-gusau-uiux-intern"
+      ],
+      "appliedOpportunityIds": [],
+      "readNotificationIds": [
+        "notif-4"
+      ],
+      "passwordHash": "51ea409714de55c1aa404e4f80bcb6c4:25d14f9e569f2b7081bfdd1ce72e01e55a94ff71199762bf609f47bbb20696bd9de1b452155f3e8265af122ac5349954be9c468357debc13d36b062599840857",
+      "createdAt": "2026-12-07T13:53:44.177Z"
+    }
+  ],
+  "posts": [
+    {
+      "id": "post-announce-1",
+      "authorId": "system-hub",
+      "authorName": "Zamfara Skills Hub Team",
+      "authorRole": "Hub Coordinator · Gusau",
+      "isAnnouncement": true,
+      "category": "Announcement",
+      "title": "Cohort 4 Digital Skills Mentorship Clinics Open in Gusau & Kaura Namoda",
+      "body": "Weekly peer study circles and portfolio reviews run every Saturday from 10:00 AM. Bring your course notes or questions—beginners across all six skill tracks are welcome.",
+      "createdAt": "2026-12-05T09:00:00.000Z",
+      "likes": [
+        "seed-1",
+        "seed-2"
+      ],
+      "replies": [
+        {
+          "id": "rep-1",
+          "authorId": "seed-1",
+          "authorName": "Yusuf Lawali",
+          "authorRole": "Web Development Learner",
+          "body": "Attended last Saturday in Gusau—the TypeScript layout walkthrough really helped me fix my responsive grid.",
+          "createdAt": "2026-12-05T12:30:00.000Z"
+        }
+      ],
+      "reports": []
+    },
+    {
+      "id": "post-question-1",
+      "authorId": "seed-2",
+      "authorName": "Maryam Garba",
+      "authorRole": "UI/UX Design Track · Talata Mafara",
+      "category": "Question",
+      "title": "Tips for testing mobile prototypes on slower 3G connections?",
+      "body": "I am designing a market price tracker for farmers around Talata Mafara. What image sizes and font weights keep screens fast for learners using basic Android phones?",
+      "createdAt": "2026-12-06T14:20:00.000Z",
+      "likes": [
+        "seed-3"
+      ],
+      "replies": [
+        {
+          "id": "rep-2",
+          "authorId": "seed-3",
+          "authorName": "Amina Bello",
+          "authorRole": "UI/UX Instructor",
+          "body": "Keep hero assets under 120KB, avoid heavy custom icon packs, and use system-friendly spacing with clear text labels so pages remain usable even before images finish loading.",
+          "createdAt": "2026-12-06T15:10:00.000Z"
+        }
+      ],
+      "reports": []
+    },
+    {
+      "id": "post-share-1",
+      "authorId": "seed-4",
+      "authorName": "Bashir Abubakar",
+      "authorRole": "Data Analysis Learner · Bungudu",
+      "category": "Experience",
+      "title": "Completed my first regional produce spreadsheet cleanup",
+      "body": "Applied the raw-tab backup rule and GROUP BY summaries from the Data Analysis track to organize 400 cooperative receipts. Ready to tackle the SQL check next!",
+      "createdAt": "2026-12-06T18:45:00.000Z",
+      "likes": [
+        "seed-1",
+        "seed-2",
+        "seed-3"
+      ],
+      "replies": [],
+      "reports": []
+    }
+  ],
+  "notifications": [
+    {
+      "id": "notif-1",
+      "title": "New Course Added: Design Systems & Figma Libraries",
+      "message": "Build reusable tokens and accessible component variants in our new intermediate UI/UX track.",
+      "type": "course",
+      "createdAt": "2026-12-06T08:00:00.000Z",
+      "targetTab": "explore"
+    },
+    {
+      "id": "notif-2",
+      "title": "Opportunity Deadline Approaching",
+      "message": "Applications for the Northern Nigeria Web Engineering Fellowship close on January 30.",
+      "type": "opportunity",
+      "createdAt": "2026-12-06T10:30:00.000Z",
+      "targetTab": "opportunities"
+    },
+    {
+      "id": "notif-3",
+      "title": "Daily Learning Reminder",
+      "message": "Set aside 20 minutes today to complete your next lesson and keep your streak moving.",
+      "type": "reminder",
+      "createdAt": "2026-12-07T06:00:00.000Z",
+      "targetTab": "learning"
+    },
+    {
+      "id": "notif-4",
+      "title": "Community Announcement",
+      "message": "Saturday mentorship clinics in Gusau and Kaura Namoda are now open for learners.",
+      "type": "announcement",
+      "createdAt": "2026-12-05T09:15:00.000Z",
+      "targetTab": "home"
+    }
+  ]
+}
