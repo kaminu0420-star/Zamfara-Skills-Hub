@@ -30,12 +30,14 @@ import { MyLearningView } from './components/MyLearningView.tsx';
 import { NotificationsSheet } from './components/NotificationsSheet.tsx';
 import { OpportunitiesView } from './components/OpportunitiesView.tsx';
 import { ProfileAndSettingsView } from './components/ProfileAndSettingsView.tsx';
-import { OnboardingScreen, SplashScreen } from './components/SplashAndOnboarding.tsx';
+import { PublicWebsiteView } from './components/PublicWebsiteView.tsx';
+import { OnboardingScreen } from './components/SplashAndOnboarding.tsx';
 
-type AppStage = 'splash' | 'onboarding' | 'auth' | 'app';
+type AppStage = 'website' | 'onboarding' | 'auth' | 'app';
 
 export default function App() {
-  const [stage, setStage] = useState<AppStage>('splash');
+  const [stage, setStage] = useState<AppStage>('website');
+  const [authInitialMode, setAuthInitialMode] = useState<'landing' | 'login' | 'register'>('login');
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
 
@@ -83,8 +85,19 @@ export default function App() {
       .catch(() => {});
   }, [token]);
 
-  const handleSplashDone = useCallback(() => {
-    setStage((prev) => (prev === 'splash' ? 'onboarding' : prev));
+  const handleDemoLogin = useCallback(async () => {
+    try {
+      const res = await api.loginDemo();
+      setToken(res.token);
+      setUser(res.user);
+      setActiveTab('home');
+      setShowCommunity(false);
+      setActiveCourse(null);
+      setStage('app');
+    } catch {
+      setAuthInitialMode('login');
+      setStage('auth');
+    }
   }, []);
 
   const handleAuthenticated = (newToken: string, loggedUser: UserProfile) => {
@@ -104,7 +117,7 @@ export default function App() {
     setDetailCourse(null);
     setShowCommunity(false);
     setShowNotifications(false);
-    setStage('auth');
+    setStage('website');
   };
 
   const handleEnroll = async (courseId: string) => {
@@ -150,16 +163,43 @@ export default function App() {
     await api.markNotificationRead(token).catch(() => {});
   };
 
-  if (stage === 'splash') {
-    return <SplashScreen onComplete={handleSplashDone} />;
+  if (stage === 'website') {
+    return (
+      <PublicWebsiteView
+        courses={courses}
+        opportunities={opportunities}
+        onLogin={() => {
+          setAuthInitialMode('login');
+          setStage('auth');
+        }}
+        onGetStarted={() => {
+          setAuthInitialMode('register');
+          setStage('auth');
+        }}
+        onDemoLogin={handleDemoLogin}
+      />
+    );
   }
 
   if (stage === 'onboarding') {
-    return <OnboardingScreen onFinish={() => setStage('auth')} />;
+    return (
+      <OnboardingScreen
+        onFinish={() => {
+          setAuthInitialMode('register');
+          setStage('auth');
+        }}
+      />
+    );
   }
 
   if (stage === 'auth' || !user || !token) {
-    return <AuthScreen onAuthenticated={handleAuthenticated} />;
+    return (
+      <AuthScreen
+        initialMode={authInitialMode}
+        onBackToWebsite={() => setStage('website')}
+        onAuthenticated={handleAuthenticated}
+      />
+    );
   }
 
   if (!user.onboardingCompleted) {

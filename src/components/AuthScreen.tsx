@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -15,11 +16,19 @@ import { SKILL_CATEGORIES, ZAMFARA_LGAS } from '../data/catalog.ts';
 import { HubLogo } from './BrandMark.tsx';
 
 export function AuthScreen({
+  initialMode = 'landing',
+  onBackToWebsite,
   onAuthenticated,
 }: {
+  initialMode?: 'landing' | 'login' | 'register' | 'forgot';
+  onBackToWebsite?: () => void;
   onAuthenticated: (token: string, user: UserProfile) => void;
 }) {
-  const [mode, setMode] = useState<'landing' | 'login' | 'register' | 'forgot'>('landing');
+  const [mode, setMode] = useState<'landing' | 'login' | 'register' | 'forgot'>(initialMode);
+
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
   const [identifier, setIdentifier] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -199,6 +208,17 @@ export function AuthScreen({
             >
               {loading ? 'Opening demo...' : 'Continue with Demo Learner'}
             </button>
+
+            {onBackToWebsite && (
+              <button
+                type="button"
+                onClick={onBackToWebsite}
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 text-xs font-semibold text-white/90 hover:underline md:text-slate-600"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Back to Website</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -209,18 +229,30 @@ export function AuthScreen({
     <div className="flex min-h-screen flex-col bg-white md:grid md:grid-cols-12">
       {/* Tablet & Desktop Brand Context Panel */}
       <aside className="hidden flex-col justify-between bg-[#05573C] p-8 text-white md:col-span-5 md:flex lg:p-12">
-        <button
-          type="button"
-          onClick={() => setMode('landing')}
-          className="flex items-center gap-3 text-left"
-        >
-          <div className="rounded-xl bg-white p-1.5">
-            <HubLogo size={34} />
-          </div>
-          <span className="font-display text-lg font-bold tracking-tight">
-            Zamfara Skills Hub
-          </span>
-        </button>
+        <div className="space-y-4">
+          <button
+            type="button"
+            onClick={() => (onBackToWebsite ? onBackToWebsite() : setMode('landing'))}
+            className="flex items-center gap-3 text-left"
+          >
+            <div className="rounded-xl bg-white p-1.5">
+              <HubLogo size={34} />
+            </div>
+            <span className="font-display text-lg font-bold tracking-tight">
+              Zamfara Skills Hub
+            </span>
+          </button>
+          {onBackToWebsite && (
+            <button
+              type="button"
+              onClick={onBackToWebsite}
+              className="inline-flex min-h-[38px] items-center gap-1.5 text-xs font-medium text-emerald-100 hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Back to Website</span>
+            </button>
+          )}
+        </div>
 
         <div className="max-w-md space-y-4">
           <h2 className="font-display text-2xl font-bold leading-tight text-white lg:text-3xl text-balance">
@@ -252,6 +284,18 @@ export function AuthScreen({
 
       <main className="flex flex-1 flex-col items-center justify-center px-4 py-8 xs:px-6 md:col-span-7 md:px-10">
         <div className="w-full max-w-sm">
+        {onBackToWebsite && (
+          <div className="mb-4 md:hidden">
+            <button
+              type="button"
+              onClick={onBackToWebsite}
+              className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-[#05573C] hover:underline"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Back to Website</span>
+            </button>
+          </div>
+        )}
         {/* Group_54: Welcome Back (Login) */}
         {mode === 'login' && (
           <div>
