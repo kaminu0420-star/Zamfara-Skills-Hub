@@ -111,58 +111,121 @@ export function MyLearningView({
             </button>
           </div>
         ) : (
-          <div className="grid gap-5 md:grid-cols-2">
-            {enrolledCourses.map((course) => {
-              const doneCount = user.completedLessonIds[course.id]?.length ?? 0;
-              const pct = Math.round((doneCount / course.lessons.length) * 100);
-              return (
-                <article
-                  key={course.id}
-                  className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white sm:flex-row"
-                >
-                  <CourseCoverVisual
-                    course={course}
-                    className="h-36 w-full sm:h-auto sm:w-44 shrink-0"
-                  />
-                  <div className="flex flex-1 flex-col justify-between p-5">
-                    <div>
-                      <p className="text-xs text-slate-500">
-                        {course.category} · {course.level}
-                      </p>
-                      <h3 className="mt-1 font-display text-base font-bold text-slate-900">
-                        {course.title}
-                      </h3>
-                      <div className="mt-3 space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-slate-600 tabular-nums">
-                            {doneCount} / {course.lessons.length} lessons
-                          </span>
-                          <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                            {pct}%
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                          <div
-                            className="h-full rounded-full bg-emerald-700 transition-all"
-                            style={{ width: `${pct}%` }}
-                          />
+          <>
+            {/* Mobile & Tablet Cards (< 1024px) */}
+            <div className="grid gap-5 md:grid-cols-2 lg:hidden">
+              {enrolledCourses.map((course) => {
+                const doneCount = user.completedLessonIds[course.id]?.length ?? 0;
+                const pct = Math.round((doneCount / course.lessons.length) * 100);
+                return (
+                  <article
+                    key={course.id}
+                    className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white sm:flex-row"
+                  >
+                    <CourseCoverVisual
+                      course={course}
+                      className="h-36 w-full sm:h-auto sm:w-40 shrink-0"
+                    />
+                    <div className="flex flex-1 flex-col justify-between p-5">
+                      <div>
+                        <p className="text-xs text-slate-500">
+                          {course.category} · {course.level}
+                        </p>
+                        <h3 className="mt-1 font-display text-base font-bold text-slate-900">
+                          {course.title}
+                        </h3>
+                        <div className="mt-3 space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-slate-600 tabular-nums">
+                              {doneCount} / {course.lessons.length} lessons
+                            </span>
+                            <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                              {pct}%
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                            <div
+                              className="h-full rounded-full bg-[#05573C] transition-all"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <button
-                      type="button"
-                      onClick={() => onStartLearning(course)}
-                      className="mt-4 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-800 transition-colors"
-                    >
-                      <PlayCircle className="h-4 w-4" />
-                      <span>{pct === 100 ? 'Review Lessons' : 'Continue Learning'}</span>
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+                      <button
+                        type="button"
+                        onClick={() => onStartLearning(course)}
+                        className="mt-4 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-800 transition-colors"
+                      >
+                        <PlayCircle className="h-4 w-4" />
+                        <span>{pct === 100 ? 'Review Lessons' : 'Continue Learning'}</span>
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {/* Desktop Responsive Progress Table (>= 1024px) */}
+            <div className="hidden overflow-hidden rounded-2xl border border-slate-200 bg-white lg:block">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
+                    <th className="px-5 py-3.5">Course</th>
+                    <th className="px-4 py-3.5">Category & Level</th>
+                    <th className="px-4 py-3.5">Lessons</th>
+                    <th className="px-4 py-3.5">Completion</th>
+                    <th className="px-5 py-3.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {enrolledCourses.map((course) => {
+                    const doneCount = user.completedLessonIds[course.id]?.length ?? 0;
+                    const pct = Math.round((doneCount / course.lessons.length) * 100);
+                    return (
+                      <tr key={course.id} className="hover:bg-slate-50/60 transition-colors">
+                        <td className="px-5 py-4">
+                          <p className="font-display font-bold text-slate-900">{course.title}</p>
+                          <p className="text-xs text-slate-500">
+                            Instructor: {course.instructor.name}
+                          </p>
+                        </td>
+                        <td className="px-4 py-4 text-xs text-slate-600">
+                          {course.category} · {course.level}
+                        </td>
+                        <td className="px-4 py-4 font-mono text-xs text-slate-700 tabular-nums">
+                          {doneCount} / {course.lessons.length}
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="flex items-center gap-3">
+                            <div className="h-2 w-28 overflow-hidden rounded-full bg-slate-100">
+                              <div
+                                className="h-full rounded-full bg-[#05573C] transition-all"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <span className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                              {pct}%
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-5 py-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => onStartLearning(course)}
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#05573C] px-4 text-xs font-semibold text-white hover:bg-[#044731] transition-colors whitespace-nowrap"
+                          >
+                            <PlayCircle className="h-3.5 w-3.5" />
+                            <span>{pct === 100 ? 'Review' : 'Continue'}</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
 

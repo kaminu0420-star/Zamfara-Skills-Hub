@@ -128,7 +128,7 @@ export function AuthScreen({
   // Frame_109: Auth Landing / Choice Screen
   if (mode === 'landing') {
     return (
-      <div className="relative flex min-h-screen flex-col justify-between overflow-hidden bg-gradient-to-b from-slate-200 via-emerald-950/20 to-slate-800 px-6 py-12">
+      <div className="relative flex min-h-screen flex-col justify-between overflow-hidden bg-gradient-to-b from-slate-200 via-emerald-950/20 to-slate-800 px-4 py-10 xs:px-6 md:justify-center">
         {/* Architectural skyline & greenery atmosphere */}
         <svg
           viewBox="0 0 800 500"
@@ -145,64 +145,113 @@ export function AuthScreen({
           <circle cx="155" cy="160" r="65" fill="#065F46" opacity="0.2" />
         </svg>
 
-        <div className="relative z-10 mx-auto mt-8 flex max-w-md flex-col items-center text-center">
-          <HubLogo size={72} />
-          <h1 className="mt-4 font-display text-3xl font-bold tracking-tight text-[#05573C]">
-            Zamfara Skills Hub
-          </h1>
-          <p className="mt-1.5 text-base font-medium text-[#05573C]">
-            Login to your account
-          </p>
-        </div>
+        <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col justify-between md:flex-none md:grid md:grid-cols-12 md:items-center md:gap-10 md:rounded-3xl md:bg-white/85 md:p-10 md:shadow-xl md:backdrop-blur-md">
+          <div className="mx-auto mt-8 flex max-w-md flex-col items-center text-center md:col-span-6 md:mt-0 md:items-start md:text-left">
+            <HubLogo size={72} />
+            <h1 className="mt-4 font-display text-3xl font-bold tracking-tight text-[#05573C] lg:text-4xl">
+              Zamfara Skills Hub
+            </h1>
+            <p className="mt-1.5 text-base font-medium text-[#05573C]">
+              Login to your account
+            </p>
+            <p className="mt-3 hidden text-sm leading-relaxed text-slate-600 md:block">
+              Access guided courses across six digital disciplines, track every lesson milestone, and connect with career opportunities across Zamfara State.
+            </p>
+          </div>
 
-        <div className="relative z-10 mx-auto w-full max-w-sm space-y-3.5 pb-4">
-          {error && (
-            <div
-              role="alert"
-              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+          <div className="mx-auto w-full max-w-sm space-y-3.5 pb-4 md:col-span-6 md:pb-0">
+            {error && (
+              <div
+                role="alert"
+                className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+              >
+                {error}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setError(null);
+              }}
+              className="min-h-[54px] w-full rounded-xl bg-[#05573C] px-6 text-base font-bold text-white shadow-md hover:bg-[#044731] transition-colors"
             >
-              {error}
-            </div>
-          )}
+              Login
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setError(null);
-            }}
-            className="min-h-[54px] w-full rounded-xl bg-[#05573C] px-6 text-base font-bold text-white shadow-md hover:bg-[#044731] transition-colors"
-          >
-            Login
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setError(null);
+              }}
+              className="min-h-[54px] w-full rounded-xl border border-slate-900/70 bg-slate-600/65 px-6 text-base font-bold text-white backdrop-blur-xs hover:bg-slate-700/80 transition-colors"
+            >
+              Sign Up
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setMode('register');
-              setError(null);
-            }}
-            className="min-h-[54px] w-full rounded-xl border border-slate-900/70 bg-slate-600/65 px-6 text-base font-bold text-white backdrop-blur-xs hover:bg-slate-700/80 transition-colors"
-          >
-            Sign Up
-          </button>
-
-          <button
-            type="button"
-            disabled={loading}
-            onClick={handleDemoLogin}
-            className="min-h-[44px] w-full text-center text-xs font-semibold text-white/95 underline-offset-2 hover:underline"
-          >
-            {loading ? 'Opening demo...' : 'Continue with Demo Learner'}
-          </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleDemoLogin}
+              className="min-h-[44px] w-full text-center text-xs font-semibold text-white/95 underline-offset-2 hover:underline md:text-[#05573C]"
+            >
+              {loading ? 'Opening demo...' : 'Continue with Demo Learner'}
+            </button>
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-white px-6 py-10">
-      <div className="w-full max-w-sm">
+    <div className="flex min-h-screen flex-col bg-white md:grid md:grid-cols-12">
+      {/* Tablet & Desktop Brand Context Panel */}
+      <aside className="hidden flex-col justify-between bg-[#05573C] p-8 text-white md:col-span-5 md:flex lg:p-12">
+        <button
+          type="button"
+          onClick={() => setMode('landing')}
+          className="flex items-center gap-3 text-left"
+        >
+          <div className="rounded-xl bg-white p-1.5">
+            <HubLogo size={34} />
+          </div>
+          <span className="font-display text-lg font-bold tracking-tight">
+            Zamfara Skills Hub
+          </span>
+        </button>
+
+        <div className="max-w-md space-y-4">
+          <h2 className="font-display text-2xl font-bold leading-tight text-white lg:text-3xl text-balance">
+            Build practical digital skills and explore career pathways.
+          </h2>
+          <p className="text-sm leading-relaxed text-emerald-100">
+            Designed for seamless learning across smartphones, tablets, and desktop browsers in Zamfara State and beyond.
+          </p>
+          <ul className="space-y-2.5 pt-2 text-sm text-emerald-50">
+            <li className="flex items-center gap-2.5">
+              <CheckCircle2 className="h-4 w-4 text-amber-300 shrink-0" />
+              <span>6 structured digital skill tracks</span>
+            </li>
+            <li className="flex items-center gap-2.5">
+              <CheckCircle2 className="h-4 w-4 text-amber-300 shrink-0" />
+              <span>Rule-based completion certificates</span>
+            </li>
+            <li className="flex items-center gap-2.5">
+              <CheckCircle2 className="h-4 w-4 text-amber-300 shrink-0" />
+              <span>Verified internships, fellowships, and jobs</span>
+            </li>
+          </ul>
+        </div>
+
+        <p className="text-xs text-emerald-200/90">
+          SDG 8 Decent Work & Economic Growth · SDG 4 Quality Education
+        </p>
+      </aside>
+
+      <main className="flex flex-1 flex-col items-center justify-center px-4 py-8 xs:px-6 md:col-span-7 md:px-10">
+        <div className="w-full max-w-sm">
         {/* Group_54: Welcome Back (Login) */}
         {mode === 'login' && (
           <div>
@@ -562,7 +611,8 @@ export function AuthScreen({
             </button>
           </div>
         )}
-      </div>
+        </div>
+      </main>
     </div>
   );
 }

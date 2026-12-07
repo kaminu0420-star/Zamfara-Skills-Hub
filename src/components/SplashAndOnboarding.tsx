@@ -219,10 +219,10 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
 
   return (
     <div className="flex min-h-screen flex-col bg-white">
-      <header className="mx-auto flex w-full max-w-4xl items-center justify-between px-6 py-4">
+      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-4 xs:px-6">
         <div className="flex items-center gap-2">
           <HubLogo size={32} />
-          <span className="font-display text-sm font-bold text-[#05573C]">
+          <span className="font-display text-sm font-bold text-[#05573C] xs:text-base">
             Zamfara Skills Hub
           </span>
         </div>
@@ -235,43 +235,61 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
         </button>
       </header>
 
-      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center px-6 py-6 text-center">
-        <OnboardingDeveloperScene variant={slide.variant} />
-
-        <h2 className="mt-6 font-display text-2xl font-bold tracking-tight text-[#05573C] sm:text-3xl text-balance">
-          {slide.title}
-        </h2>
-        <p className="mt-3 max-w-sm text-base leading-relaxed text-slate-700">
-          {slide.description}
-        </p>
-
-        {/* 2 pagination dots matching F2 and F3 */}
-        <div
-          className="mt-8 flex items-center justify-center gap-3"
-          role="tablist"
-          aria-label="Onboarding slides"
-        >
-          {SLIDES.map((s, idx) => (
-            <button
-              key={s.title}
-              type="button"
-              aria-label={`Slide ${idx + 1}`}
-              onClick={() => setIndex(idx)}
-              className={`h-3.5 w-3.5 rounded-full transition-colors ${
-                idx === index ? 'bg-[#05573C]' : 'bg-slate-300 hover:bg-slate-400'
-              }`}
-            />
-          ))}
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center px-4 py-6 xs:px-6 md:grid md:grid-cols-12 md:items-center md:gap-10 lg:gap-14">
+        <div className="w-full md:col-span-6 lg:col-span-7">
+          <div className="mx-auto max-w-sm rounded-3xl bg-slate-50/70 p-4 md:max-w-lg md:p-8">
+            <OnboardingDeveloperScene variant={slide.variant} />
+          </div>
         </div>
 
-        <div className="mt-8 w-full max-w-sm">
-          <button
-            type="button"
-            onClick={() => (isLast ? onFinish() : setIndex((i) => i + 1))}
-            className="min-h-[54px] w-full rounded-full bg-[#05573C] px-6 text-base font-semibold text-white hover:bg-[#044731] active:scale-[0.99] transition-all"
+        <div className="mt-6 flex w-full max-w-md flex-col items-center text-center md:col-span-6 md:mt-0 md:items-start md:text-left lg:col-span-5">
+          <p className="hidden text-xs font-semibold text-[#05573C] md:block">
+            Step {index + 1} of {SLIDES.length}
+          </p>
+          <h2 className="mt-1 font-display text-2xl font-bold tracking-tight text-[#05573C] sm:text-3xl lg:text-4xl text-balance">
+            {slide.title}
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed text-slate-700 xs:text-base">
+            {slide.description}
+          </p>
+
+          {/* 2 pagination dots matching F2 and F3 */}
+          <div
+            className="mt-7 flex items-center justify-center gap-3 md:justify-start"
+            role="tablist"
+            aria-label="Onboarding slides"
           >
-            Next
-          </button>
+            {SLIDES.map((s, idx) => (
+              <button
+                key={s.title}
+                type="button"
+                aria-label={`Slide ${idx + 1}`}
+                onClick={() => setIndex(idx)}
+                className={`h-3.5 w-3.5 rounded-full transition-colors ${
+                  idx === index ? 'bg-[#05573C]' : 'bg-slate-300 hover:bg-slate-400'
+                }`}
+              />
+            ))}
+          </div>
+
+          <div className="mt-7 flex w-full max-w-sm items-center gap-3 md:max-w-xs">
+            {index > 0 && (
+              <button
+                type="button"
+                onClick={() => setIndex((i) => i - 1)}
+                className="hidden min-h-[52px] rounded-full border border-slate-300 px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50 md:inline-flex md:items-center md:justify-center"
+              >
+                Back
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => (isLast ? onFinish() : setIndex((i) => i + 1))}
+              className="min-h-[54px] w-full rounded-full bg-[#05573C] px-6 text-base font-semibold text-white hover:bg-[#044731] active:scale-[0.99] transition-all"
+            >
+              Next
+            </button>
+          </div>
         </div>
       </main>
     </div>

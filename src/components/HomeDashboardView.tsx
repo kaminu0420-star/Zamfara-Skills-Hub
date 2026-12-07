@@ -58,15 +58,15 @@ export function HomeDashboardView({
   return (
     <div className="space-y-8">
       {/* Welcome & Progress Summary */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-start gap-4">
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 xs:p-5 sm:p-7">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-start gap-3.5 xs:gap-4">
             <AvatarBadge name={user.fullName} avatar={user.avatar} size="lg" />
-            <div>
-              <p className="text-xs font-medium text-emerald-700">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-[#05573C]">
                 {user.lga ? `${user.lga}, Zamfara State` : 'Zamfara State'}
               </p>
-              <h1 className="mt-0.5 font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+              <h1 className="mt-0.5 font-display text-xl font-bold tracking-tight text-slate-900 xs:text-2xl sm:text-3xl">
                 Welcome back, {user.fullName.split(' ')[0]}
               </h1>
               <p className="mt-1 max-w-xl text-sm text-slate-600">
@@ -78,14 +78,14 @@ export function HomeDashboardView({
           </div>
 
           <div className="flex flex-wrap items-center gap-4 border-t border-slate-100 pt-4 lg:border-t-0 lg:pt-0">
-            <div className="min-w-[120px]">
+            <div className="min-w-[92px] xs:min-w-[116px]">
               <p className="text-xs text-slate-500">Course Progress</p>
               <p className="mt-0.5 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
                 {overallProgress}%
               </p>
             </div>
             <div className="h-9 w-px bg-slate-200 hidden sm:block" aria-hidden="true" />
-            <div className="min-w-[100px]">
+            <div className="min-w-[84px] xs:min-w-[100px]">
               <p className="text-xs text-slate-500">Certificates</p>
               <p className="mt-0.5 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
                 {user.certificates.length}
@@ -98,7 +98,7 @@ export function HomeDashboardView({
                   ? onStartLearning(enrolledCourses[0])
                   : onNavigateTab('explore')
               }
-              className="ml-auto flex min-h-[46px] items-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-semibold text-white hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0"
+              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#05573C] px-5 text-sm font-semibold text-white hover:bg-[#044731] transition-colors whitespace-nowrap shrink-0 sm:ml-auto sm:w-auto"
             >
               <span>{enrolledCourses.length > 0 ? 'Continue Learning' : 'Browse Courses'}</span>
               <ArrowRight className="h-4 w-4" />
@@ -107,37 +107,37 @@ export function HomeDashboardView({
         </div>
 
         {/* Quick Navigation Menu */}
-        <div className="mt-6 grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-5 sm:grid-cols-4">
+        <div className="mt-6 grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-5 xs:grid-cols-2 lg:grid-cols-4">
           <button
             type="button"
             onClick={() => onNavigateTab('explore')}
-            className="flex min-h-[48px] items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left hover:bg-slate-100 transition-colors"
+            className="flex min-h-[48px] items-center gap-3 rounded-xl border border-slate-200 bg-[#EFF7F2]/50 px-3.5 py-2.5 text-left hover:bg-[#EFF7F2] transition-colors"
           >
-            <Compass className="h-4 w-4 text-emerald-700 shrink-0" />
+            <Compass className="h-4 w-4 text-[#05573C] shrink-0" />
             <span className="text-sm font-medium text-slate-800 truncate">Explore Skills</span>
           </button>
           <button
             type="button"
             onClick={() => onNavigateTab('learning')}
-            className="flex min-h-[48px] items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left hover:bg-slate-100 transition-colors"
+            className="flex min-h-[48px] items-center gap-3 rounded-xl border border-slate-200 bg-[#EFF7F2]/50 px-3.5 py-2.5 text-left hover:bg-[#EFF7F2] transition-colors"
           >
-            <BookOpen className="h-4 w-4 text-emerald-700 shrink-0" />
+            <BookOpen className="h-4 w-4 text-[#05573C] shrink-0" />
             <span className="text-sm font-medium text-slate-800 truncate">My Learning</span>
           </button>
           <button
             type="button"
             onClick={() => onNavigateTab('opportunities')}
-            className="flex min-h-[48px] items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left hover:bg-slate-100 transition-colors"
+            className="flex min-h-[48px] items-center gap-3 rounded-xl border border-slate-200 bg-[#EFF7F2]/50 px-3.5 py-2.5 text-left hover:bg-[#EFF7F2] transition-colors"
           >
-            <Briefcase className="h-4 w-4 text-emerald-700 shrink-0" />
+            <Briefcase className="h-4 w-4 text-[#05573C] shrink-0" />
             <span className="text-sm font-medium text-slate-800 truncate">Opportunities</span>
           </button>
           <button
             type="button"
             onClick={onOpenCommunity}
-            className="flex min-h-[48px] items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left hover:bg-slate-100 transition-colors"
+            className="flex min-h-[48px] items-center gap-3 rounded-xl border border-slate-200 bg-[#EFF7F2]/50 px-3.5 py-2.5 text-left hover:bg-[#EFF7F2] transition-colors"
           >
-            <Users className="h-4 w-4 text-emerald-700 shrink-0" />
+            <Users className="h-4 w-4 text-[#05573C] shrink-0" />
             <span className="text-sm font-medium text-slate-800 truncate">Tech Community</span>
           </button>
         </div>

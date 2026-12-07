@@ -84,7 +84,7 @@ export function ExploreCoursesView({
             onClick={() => onSelectCategory(cat.name)}
             className={`min-h-[42px] rounded-xl px-4 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
               selectedCategory === cat.name
-                ? 'bg-emerald-700 text-white'
+                ? 'bg-[#05573C] text-white'
                 : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             }`}
           >
@@ -137,7 +137,7 @@ export function ExploreCoursesView({
           </button>
         </div>
       ) : (
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {filtered.map((course) => {
             const isEnrolled = user.enrolledCourseIds.includes(course.id);
             const completedCount = user.completedLessonIds[course.id]?.length ?? 0;

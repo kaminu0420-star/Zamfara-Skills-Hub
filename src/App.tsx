@@ -53,6 +53,17 @@ export default function App() {
   const [selectedOpportunity, setSelectedOpportunity] = useState<Opportunity | null>(null);
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (detailCourse) setDetailCourse(null);
+        if (showNotifications) setShowNotifications(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [detailCourse, showNotifications]);
+
+  useEffect(() => {
     api
       .getCatalog()
       .then((res) => {
@@ -181,19 +192,19 @@ export default function App() {
     <div className="min-h-screen bg-slate-50 text-slate-900">
       {/* Compact Sticky Top App Bar */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-3 xs:px-4 sm:px-6">
           <button
             type="button"
             onClick={() => navigateTab('home')}
-            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
+            className="flex min-w-0 items-center gap-2 text-left whitespace-nowrap shrink-0"
           >
             <HubLogo size={30} />
-            <span className="font-display text-base font-bold tracking-tight text-slate-900">
+            <span className="font-display text-sm font-bold tracking-tight text-[#05573C] xs:text-base">
               Zamfara Skills Hub
             </span>
           </button>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 xs:gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -201,9 +212,9 @@ export default function App() {
                 setActiveCourse(null);
               }}
               aria-label="Open Tech Community"
-              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 sm:px-3 ${
                 showCommunity
-                  ? 'bg-emerald-50 text-emerald-800'
+                  ? 'bg-[#EFF7F2] text-[#05573C]'
                   : 'text-slate-700 hover:bg-slate-100'
               }`}
             >
@@ -219,7 +230,7 @@ export default function App() {
             >
               <Bell className="h-5 w-5" />
               {unreadCount > 0 && (
-                <span className="absolute right-1.5 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-700 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                <span className="absolute right-1.5 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#05573C] px-1 font-mono text-[10px] font-bold text-white tabular-nums">
                   {unreadCount}
                 </span>
               )}
@@ -237,10 +248,13 @@ export default function App() {
         </div>
       </header>
 
-      {/* Desktop Left Sidebar + Fluid Content Area */}
-      <div className="mx-auto flex max-w-7xl">
-        <aside className="hidden w-60 shrink-0 border-r border-slate-200 bg-white/70 px-3 py-6 md:block min-h-[calc(100vh-3.5rem)]">
-          <nav aria-label="Main navigation" className="space-y-1">
+      {/* Tablet Rail (md) + Persistent Desktop Sidebar (lg / 2xl) + Fluid Content Area */}
+      <div className="mx-auto flex max-w-[1440px]">
+        <aside
+          aria-label="Sidebar navigation"
+          className="hidden shrink-0 border-r border-slate-200 bg-white/80 py-5 md:flex md:w-20 md:flex-col md:justify-between md:px-2 lg:w-64 lg:px-3 2xl:w-72 min-h-[calc(100vh-3.5rem)]"
+        >
+          <nav aria-label="Main navigation" className="space-y-1.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = !showCommunity && !activeCourse && activeTab === item.id;
@@ -249,14 +263,14 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => navigateTab(item.id)}
-                  className={`flex min-h-[46px] w-full items-center gap-3 rounded-xl px-3.5 text-sm font-semibold transition-colors ${
+                  className={`flex min-h-[48px] w-full items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-semibold transition-colors md:flex-col lg:flex-row lg:justify-start lg:gap-3 lg:px-3.5 lg:text-sm ${
                     isActive
-                      ? 'bg-emerald-700 text-white'
+                      ? 'bg-[#05573C] text-white'
                       : 'text-slate-700 hover:bg-slate-100'
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
-                  <span>{item.label}</span>
+                  <span className="truncate">{item.label}</span>
                 </button>
               );
             })}
@@ -269,19 +283,37 @@ export default function App() {
                 setShowCommunity(true);
                 setActiveCourse(null);
               }}
-              className={`flex min-h-[46px] w-full items-center gap-3 rounded-xl px-3.5 text-sm font-semibold transition-colors ${
+              className={`flex min-h-[48px] w-full items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-semibold transition-colors md:flex-col lg:flex-row lg:justify-start lg:gap-3 lg:px-3.5 lg:text-sm ${
                 showCommunity
-                  ? 'bg-emerald-700 text-white'
+                  ? 'bg-[#05573C] text-white'
                   : 'text-slate-700 hover:bg-slate-100'
               }`}
             >
               <Users className="h-4 w-4 shrink-0" />
-              <span>Tech Community</span>
+              <span className="truncate lg:hidden">Community</span>
+              <span className="hidden lg:inline">Tech Community</span>
             </button>
           </nav>
+
+          {/* Desktop Sidebar Learner Context */}
+          <div className="hidden rounded-2xl border border-slate-200 bg-slate-50 p-3.5 lg:block">
+            <div className="flex items-center gap-2.5">
+              <AvatarBadge name={user.fullName} avatar={user.avatar} size="sm" />
+              <div className="min-w-0">
+                <p className="truncate text-xs font-bold text-slate-900">{user.fullName}</p>
+                <p className="truncate text-[11px] text-slate-500">
+                  {user.lga || 'Gusau'}, Zamfara
+                </p>
+              </div>
+            </div>
+            <p className="mt-2.5 text-[11px] text-slate-600 tabular-nums">
+              {user.enrolledCourseIds.length} enrolled · {user.certificates.length} certificate
+              {user.certificates.length === 1 ? '' : 's'}
+            </p>
+          </div>
         </aside>
 
-        <main className="min-w-0 flex-1 px-4 py-6 pb-24 sm:px-6 md:pb-10 lg:px-8">
+        <main className="min-w-0 flex-1 px-3 py-5 pb-24 xs:px-4 sm:px-6 md:pb-10 lg:px-8">
           {activeCourse ? (
             <LearningModuleView
               course={activeCourse}
@@ -368,7 +400,7 @@ export default function App() {
                 type="button"
                 onClick={() => navigateTab(item.id)}
                 className={`flex h-full min-h-[44px] flex-col items-center justify-center gap-0.5 transition-colors ${
-                  isActive ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
+                  isActive ? 'text-[#05573C]' : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
                 <Icon className="h-5 w-5" />
