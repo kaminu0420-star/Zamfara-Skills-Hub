@@ -45,7 +45,7 @@ Deno.serve(async (req: Request) => {
 
     if (body.demo) {
       const demoEmail = 'kaminu0420@gmail.com';
-      let { data: existingProfile } = await adminClient
+      const { data: existingProfile } = await adminClient
         .from('profiles')
         .select('id')
         .eq('email', demoEmail)
@@ -59,8 +59,8 @@ Deno.serve(async (req: Request) => {
           email_confirm: true,
           user_metadata: {
             full_name: 'Khadija Aminu',
-            phone: '+2349066740420',
-            lga: 'Gusau',
+            phone_number: '+2349066740420',
+            location: 'Gusau',
           },
         });
         if (createErr || !created.user) {
@@ -72,6 +72,7 @@ Deno.serve(async (req: Request) => {
           .from('profiles')
           .update({
             bio: 'Computer science student exploring mobile interface design and frontend web engineering.',
+            education_level: 'Undergraduate',
             interests: ['UI/UX Design', 'Web Development', 'Cybersecurity'],
             onboarding_completed: true,
           })
@@ -79,19 +80,34 @@ Deno.serve(async (req: Request) => {
 
         await adminClient.from('enrollments').upsert(
           [
-            { user_id: demoUserId, course_id: 'uiux-foundations' },
-            { user_id: demoUserId, course_id: 'webdev-html-css-ts' },
+            { learner_id: demoUserId, course_id: 'uiux-foundations', enrollment_status: 'active' },
+            { learner_id: demoUserId, course_id: 'webdev-html-css-ts', enrollment_status: 'active' },
           ],
-          { onConflict: 'user_id,course_id' }
+          { onConflict: 'learner_id,course_id' }
         );
 
         await adminClient.from('lesson_progress').upsert(
           [
-            { user_id: demoUserId, course_id: 'uiux-foundations', lesson_id: 'uiux-1' },
-            { user_id: demoUserId, course_id: 'uiux-foundations', lesson_id: 'uiux-2' },
-            { user_id: demoUserId, course_id: 'webdev-html-css-ts', lesson_id: 'web-1' },
+            {
+              learner_id: demoUserId,
+              course_id: 'uiux-foundations',
+              module_id: 'uiux-1',
+              completion_status: 'completed',
+            },
+            {
+              learner_id: demoUserId,
+              course_id: 'uiux-foundations',
+              module_id: 'uiux-2',
+              completion_status: 'completed',
+            },
+            {
+              learner_id: demoUserId,
+              course_id: 'webdev-html-css-ts',
+              module_id: 'web-1',
+              completion_status: 'completed',
+            },
           ],
-          { onConflict: 'user_id,course_id,lesson_id' }
+          { onConflict: 'learner_id,course_id,module_id' }
         );
       }
 
@@ -133,7 +149,7 @@ Deno.serve(async (req: Request) => {
     const { data: profile } = await adminClient
       .from('profiles')
       .select('email')
-      .eq('phone', cleanedPhone)
+      .eq('phone_number', cleanedPhone)
       .maybeSingle();
 
     if (!profile?.email) {

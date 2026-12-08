@@ -1,7 +1,21 @@
--- Zamfara Skills Hub: Seed Catalog (Courses, Lessons, Opportunities, Community & Notifications)
+-- Zamfara Skills Hub: Seed Catalog (Courses, Modules, Opportunities, Community Discussions)
 
 -- Courses
-INSERT INTO public.courses (id, title, category, level, duration, instructor, description, objectives, image_url, certification_enabled, certification_rule, popularity)
+INSERT INTO public.courses (
+  id,
+  title,
+  category,
+  difficulty_level,
+  duration,
+  instructor,
+  description,
+  objectives,
+  thumbnail_url,
+  certification_enabled,
+  certification_rule,
+  popularity,
+  published_status
+)
 VALUES
   (
     'uiux-foundations',
@@ -20,7 +34,8 @@ VALUES
     '/src/assets/images/course_uiux_banner_1796650709186.jpg',
     true,
     'Complete all 4 lessons and pass the module review check.',
-    98
+    98,
+    'published'
   ),
   (
     'webdev-html-css-ts',
@@ -39,7 +54,8 @@ VALUES
     '/src/assets/images/course_webdev_banner_1796650709204.jpg',
     true,
     'Complete all 4 lessons and pass the knowledge check.',
-    95
+    95,
+    'published'
   ),
   (
     'data-analysis-spreadsheets-sql',
@@ -58,7 +74,8 @@ VALUES
     '/src/assets/images/course_data_banner_1796650709858.jpg',
     true,
     'Complete all 3 lessons and pass the final SQL check.',
-    92
+    92,
+    'published'
   ),
   (
     'graphic-design-brand-systems',
@@ -76,7 +93,8 @@ VALUES
     NULL,
     true,
     'Complete all 3 lessons to unlock your course certificate.',
-    88
+    88,
+    'published'
   ),
   (
     'digital-marketing-growth',
@@ -94,7 +112,8 @@ VALUES
     NULL,
     false,
     'Certificate verification rules are currently being finalized for this track.',
-    85
+    85,
+    'published'
   ),
   (
     'cybersecurity-essentials',
@@ -112,7 +131,8 @@ VALUES
     NULL,
     true,
     'Complete all 3 lessons and pass the incident scenario check.',
-    90
+    90,
+    'published'
   ),
   (
     'webdev-react-spa',
@@ -130,7 +150,8 @@ VALUES
     NULL,
     true,
     'Complete both lessons to earn your track certificate.',
-    87
+    87,
+    'published'
   ),
   (
     'uiux-design-systems',
@@ -148,23 +169,37 @@ VALUES
     NULL,
     true,
     'Complete all lessons to qualify for certification.',
-    84
+    84,
+    'published'
   )
 ON CONFLICT (id) DO UPDATE
   SET title = EXCLUDED.title,
       category = EXCLUDED.category,
-      level = EXCLUDED.level,
+      difficulty_level = EXCLUDED.difficulty_level,
       duration = EXCLUDED.duration,
       instructor = EXCLUDED.instructor,
       description = EXCLUDED.description,
       objectives = EXCLUDED.objectives,
-      image_url = EXCLUDED.image_url,
+      thumbnail_url = EXCLUDED.thumbnail_url,
       certification_enabled = EXCLUDED.certification_enabled,
       certification_rule = EXCLUDED.certification_rule,
-      popularity = EXCLUDED.popularity;
+      popularity = EXCLUDED.popularity,
+      published_status = EXCLUDED.published_status;
 
--- Lessons
-INSERT INTO public.lessons (id, course_id, sort_order, title, duration_minutes, type, summary, content, key_takeaways, video_highlights, quiz_question)
+-- Course Modules
+INSERT INTO public.course_modules (
+  id,
+  course_id,
+  module_order,
+  title,
+  duration_minutes,
+  module_type,
+  description,
+  content,
+  key_takeaways,
+  video_highlights,
+  quiz_question
+)
 VALUES
   ('uiux-1', 'uiux-foundations', 1, 'Understanding User Needs & Problem Framing', 18, 'reading',
    'Discover how human-centered research uncovers real obstacles before opening any design tool.',
@@ -299,58 +334,95 @@ VALUES
 ON CONFLICT (id) DO UPDATE
   SET title = EXCLUDED.title,
       duration_minutes = EXCLUDED.duration_minutes,
-      type = EXCLUDED.type,
-      summary = EXCLUDED.summary,
+      module_type = EXCLUDED.module_type,
+      description = EXCLUDED.description,
       content = EXCLUDED.content,
       key_takeaways = EXCLUDED.key_takeaways,
       video_highlights = EXCLUDED.video_highlights,
       quiz_question = EXCLUDED.quiz_question;
 
--- Opportunities
-INSERT INTO public.opportunities (id, title, organization, location, type, category, deadline, compensation, description, requirements, application_instructions, apply_contact)
+-- Opportunities (Covering Internship, Fellowship, Employment, Scholarship, Training Programme)
+INSERT INTO public.opportunities (
+  id,
+  title,
+  organization,
+  location,
+  opportunity_type,
+  category,
+  deadline,
+  compensation,
+  description,
+  eligibility,
+  requirements,
+  application_instructions,
+  apply_contact,
+  application_url,
+  status
+)
 VALUES
   ('opp-gusau-uiux-intern', 'Junior UI/UX Design Intern', 'Savannah Civic Digital Lab', 'Gusau, Zamfara (Hybrid)', 'Internship', 'UI/UX Design', '2027-02-15', '₦65,000 / month stipend',
    'Join a 12-week paid internship collaborating with product mentors to design citizen service portals and mobile tools for SMEs in Zamfara State.',
+   'Early-career product designers based in Gusau or neighboring Zamfara LGAs.',
    ARRAY['Completed foundational UI/UX training or equivalent portfolio','Familiarity with wireframing and Figma auto-layout','Resident in or able to commute to Gusau 2 days per week'],
    'Prepare a 2-page PDF or link to one mobile case study showing your problem statement and wireframes.',
-   'talent@savannahciviclab.ng'),
-  ('opp-frontend-fellowship', 'Northern Nigeria Web Engineering Fellowship', 'Arewa Innovation Network', 'Remote · Zamfara Cohort', 'Training Programme', 'Web Development', '2027-01-30', 'Full tuition + data allowance',
-   'An intensive 8-week mentorship cohort pairing emerging frontend developers in Zamfara with senior Nigerian engineers on real open-source projects.',
+   'talent@savannahciviclab.ng',
+   'mailto:talent@savannahciviclab.ng',
+   'active'),
+  ('opp-frontend-fellowship', 'Northern Nigeria Web Engineering Fellowship', 'Arewa Innovation Network', 'Remote · Zamfara Cohort', 'Fellowship', 'Web Development', '2027-01-30', 'Full tuition + data allowance',
+   'An intensive 8-week mentorship fellowship pairing emerging frontend developers in Zamfara with senior Nigerian engineers on real open-source projects.',
+   'Emerging frontend developers aged 18–30 resident in Zamfara State.',
    ARRAY['Basic knowledge of HTML, CSS, and JavaScript or TypeScript','Access to a laptop or community hub workstation 10 hrs/week','Strong commitment to peer code reviews'],
    'Submit your application profile along with a short summary of one web page you built.',
-   'fellowships@arewainnovation.org'),
-  ('opp-data-junior-analyst', 'Entry-Level Operations Data Assistant', 'Zamfara Agro-Logistics Co-op', 'Talata Mafara / Hybrid', 'Entry-Level Job', 'Data Analysis', '2027-02-28', '₦120,000 / month',
+   'fellowships@arewainnovation.org',
+   'mailto:fellowships@arewainnovation.org',
+   'active'),
+  ('opp-data-junior-analyst', 'Entry-Level Operations Data Assistant', 'Zamfara Agro-Logistics Co-op', 'Talata Mafara / Hybrid', 'Employment', 'Data Analysis', '2027-02-28', '₦120,000 / month',
    'Support weekly supply tracking, inventory reporting, and clean spreadsheet dashboards for regional grain and produce cooperatives.',
+   'Graduates or learners with spreadsheet and SQL reporting proficiency.',
    ARRAY['Strong spreadsheet skills (lookup formulas, pivot tables)','Basic SQL querying familiarity is an advantage','Attention to accuracy and clear written reporting'],
    'Submit your CV and a brief note describing a dataset or spreadsheet report you organized.',
-   'careers@zamfaraagrocoop.ng'),
+   'careers@zamfaraagrocoop.ng',
+   'mailto:careers@zamfaraagrocoop.ng',
+   'active'),
   ('opp-cyber-scholarship', 'Youth Cybersecurity Foundations Scholarship', 'Sahel Digital Trust Initiative', 'Online · Self-Paced + Live Labs', 'Scholarship', 'Cybersecurity', '2027-03-10', '100% exam voucher + lab access',
    'Merit- and need-based scholarship covering hands-on defensive security labs and industry entry certification vouchers for learners aged 17–28.',
+   'Youth aged 17–28 across Zamfara State pursuing defensive cybersecurity.',
    ARRAY['Completed Cybersecurity & Digital Safety Essentials or equivalent','Resident of Zamfara State or neighboring North-West states','Short 150-word motivation statement'],
    'Mark your interest here and prepare a brief statement explaining how you will share digital safety awareness locally.',
-   'scholarships@saheldigitaltrust.org'),
-  ('opp-brand-design-intern', 'Brand & Social Media Design Apprentice', 'Kaura Creative Studio', 'Kaura Namoda / Remote', 'Internship', 'Graphic Design', '2027-02-20', '₦50,000 / month stipend',
+   'scholarships@saheldigitaltrust.org',
+   'mailto:scholarships@saheldigitaltrust.org',
+   'active'),
+  ('opp-brand-design-intern', 'Brand & Social Media Design Apprentice', 'Kaura Creative Studio', 'Kaura Namoda / Remote', 'Training Programme', 'Graphic Design', '2027-02-20', '₦50,000 / month stipend',
    'Work alongside senior brand designers producing clean social graphics, event identities, and packaging templates for local entrepreneurs.',
+   'Aspiring graphic designers in Kaura Namoda and surrounding communities.',
    ARRAY['Understanding of typography hierarchy and color contrast','3 sample posters or brand concepts'],
    'Share links or screenshots of three original layouts you created.',
-   'studio@kauracreative.ng'),
-  ('opp-digital-marketing-assoc', 'Junior Digital Growth Associate', 'Gusau Commerce Hub', 'Gusau, Zamfara', 'Entry-Level Job', 'Digital Marketing', '2027-03-05', '₦95,000 / month',
+   'studio@kauracreative.ng',
+   'mailto:studio@kauracreative.ng',
+   'active'),
+  ('opp-digital-marketing-assoc', 'Junior Digital Growth Associate', 'Gusau Commerce Hub', 'Gusau, Zamfara', 'Employment', 'Digital Marketing', '2027-03-05', '₦95,000 / month',
    'Help local merchants set up online product catalogs, write clear customer messaging, and track weekly inquiry metrics.',
+   'Learners who completed Digital Marketing fundamentals and speak Hausa & English.',
    ARRAY['Completed Digital Marketing fundamentals','Clear Hausa and English communication skills'],
    'Apply with a short example of how you would promote a local business online.',
-   'jobs@gusaucommerce.ng')
+   'jobs@gusaucommerce.ng',
+   'mailto:jobs@gusaucommerce.ng',
+   'active')
 ON CONFLICT (id) DO UPDATE
   SET title = EXCLUDED.title,
       organization = EXCLUDED.organization,
       location = EXCLUDED.location,
-      type = EXCLUDED.type,
+      opportunity_type = EXCLUDED.opportunity_type,
       category = EXCLUDED.category,
       deadline = EXCLUDED.deadline,
       compensation = EXCLUDED.compensation,
       description = EXCLUDED.description,
+      eligibility = EXCLUDED.eligibility,
       requirements = EXCLUDED.requirements,
       application_instructions = EXCLUDED.application_instructions,
-      apply_contact = EXCLUDED.apply_contact;
+      apply_contact = EXCLUDED.apply_contact,
+      application_url = EXCLUDED.application_url,
+      status = EXCLUDED.status;
 
 -- Initial Community Posts
 INSERT INTO public.community_posts (legacy_id, author_name, author_role, is_announcement, category, title, body, created_at)
@@ -383,24 +455,3 @@ SELECT 'rep-2', id, 'Amina Bello', 'UI/UX Instructor',
        '2026-12-06T15:10:00.000Z'
 FROM public.community_posts WHERE legacy_id = 'post-question-1'
 ON CONFLICT (legacy_id) DO NOTHING;
-
--- Initial Notifications
-INSERT INTO public.notifications (id, title, message, type, target_tab, created_at)
-VALUES
-  ('notif-1', 'New Course Added: Design Systems & Figma Libraries',
-   'Build reusable tokens and accessible component variants in our new intermediate UI/UX track.',
-   'course', 'explore', '2026-12-06T08:00:00.000Z'),
-  ('notif-2', 'Opportunity Deadline Approaching',
-   'Applications for the Northern Nigeria Web Engineering Fellowship close on January 30.',
-   'opportunity', 'opportunities', '2026-12-06T10:30:00.000Z'),
-  ('notif-3', 'Daily Learning Reminder',
-   'Set aside 20 minutes today to complete your next lesson and keep your streak moving.',
-   'reminder', 'learning', '2026-12-07T06:00:00.000Z'),
-  ('notif-4', 'Community Announcement',
-   'Saturday mentorship clinics in Gusau and Kaura Namoda are now open for learners.',
-   'announcement', 'home', '2026-12-05T09:15:00.000Z')
-ON CONFLICT (id) DO UPDATE
-  SET title = EXCLUDED.title,
-      message = EXCLUDED.message,
-      type = EXCLUDED.type,
-      target_tab = EXCLUDED.target_tab;

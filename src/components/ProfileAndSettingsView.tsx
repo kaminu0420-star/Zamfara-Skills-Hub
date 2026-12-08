@@ -43,6 +43,7 @@ export function ProfileAndSettingsView({
   const [email, setEmail] = useState(user.email);
   const [phone, setPhone] = useState(user.phone || '');
   const [lga, setLga] = useState(user.lga || 'Gusau');
+  const [educationLevel, setEducationLevel] = useState(user.educationLevel || '');
   const [bio, setBio] = useState(user.bio || '');
   const [avatar, setAvatar] = useState(user.avatar || 'preset:emerald');
   const [interests, setInterests] = useState<SkillCategory[]>(user.interests);
@@ -87,6 +88,7 @@ export function ProfileAndSettingsView({
         email,
         phone,
         lga,
+        educationLevel,
         bio,
         avatar,
         interests,
@@ -194,6 +196,7 @@ export function ProfileAndSettingsView({
                     <p className="text-xs text-slate-500">
                       {user.lga || 'Gusau'}, Zamfara State
                       {user.phone ? ` · ${user.phone}` : ''}
+                      {user.educationLevel ? ` · ${user.educationLevel}` : ''}
                     </p>
                   </div>
                 </div>
@@ -414,22 +417,43 @@ export function ProfileAndSettingsView({
             </div>
           </div>
 
-          <div>
-            <label htmlFor="edit-lga" className="mb-1.5 block text-sm font-medium text-slate-800">
-              Local Government Area
-            </label>
-            <select
-              id="edit-lga"
-              value={lga}
-              onChange={(e) => setLga(e.target.value)}
-              className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm"
-            >
-              {ZAMFARA_LGAS.map((area) => (
-                <option key={area} value={area}>
-                  {area}
-                </option>
-              ))}
-            </select>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="edit-lga" className="mb-1.5 block text-sm font-medium text-slate-800">
+                Local Government Area
+              </label>
+              <select
+                id="edit-lga"
+                value={lga}
+                onChange={(e) => setLga(e.target.value)}
+                className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm"
+              >
+                {ZAMFARA_LGAS.map((area) => (
+                  <option key={area} value={area}>
+                    {area}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="edit-education" className="mb-1.5 block text-sm font-medium text-slate-800">
+                Education Level <span className="font-normal text-slate-500">(Optional)</span>
+              </label>
+              <select
+                id="edit-education"
+                value={educationLevel}
+                onChange={(e) => setEducationLevel(e.target.value)}
+                className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm"
+              >
+                <option value="">Prefer not to say</option>
+                <option value="Secondary School">Secondary School</option>
+                <option value="ND / NCE">ND / NCE</option>
+                <option value="Undergraduate">Undergraduate</option>
+                <option value="HND / B.Sc.">HND / B.Sc.</option>
+                <option value="Postgraduate">Postgraduate</option>
+                <option value="Self-Taught / Bootcamp">Self-Taught / Bootcamp</option>
+              </select>
+            </div>
           </div>
 
           <div>

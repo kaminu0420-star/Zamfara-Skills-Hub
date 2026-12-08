@@ -18,10 +18,14 @@ import { HubLogo } from './BrandMark.tsx';
 
 export function AuthScreen({
   initialMode = 'landing',
+  passwordRecoveryMode = false,
+  onPasswordRecovered,
   onBackToWebsite,
   onAuthenticated,
 }: {
   initialMode?: 'landing' | 'login' | 'register' | 'forgot';
+  passwordRecoveryMode?: boolean;
+  onPasswordRecovered?: () => void;
   onBackToWebsite?: () => void;
   onAuthenticated: (token: string, user: UserProfile) => void;
 }) {
@@ -80,6 +84,17 @@ export function AuthScreen({
         password,
         confirmPassword,
       });
+      if (res.emailVerificationRequired || !res.token || !res.user) {
+        setInfoMessage(
+          res.message ||
+            'Account created! Please check your email inbox to confirm your address before signing in.'
+        );
+        setIdentifier(email.trim());
+        setPassword('');
+        setConfirmPassword('');
+        setMode('login');
+        return;
+      }
       onAuthenticated(res.token, res.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create account.');
@@ -136,6 +151,93 @@ export function AuthScreen({
       setLoading(false);
     }
   };
+
+  const handleRecoveryUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setInfoMessage(null);
+    if (newPassword !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await api.updatePasswordFromRecovery(newPassword);
+      setInfoMessage(res.message);
+      setNewPassword('');
+      setConfirmPassword('');
+      onPasswordRecovered?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update password.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (passwordRecoveryMode) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
+        <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex flex-col items-center text-center">
+            <HubLogo size={58} />
+            <h1 className="mt-4 font-display text-2xl font-bold text-[#05573C]">
+              Set New Password
+            </h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Choose a new password for your Zamfara Skills Hub account.
+            </p>
+          </div>
+          {error && (
+            <div
+              role="alert"
+              className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+            >
+              {error}
+            </div>
+          )}
+          {infoMessage && (
+            <div
+              role="status"
+              className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+            >
+              {infoMessage}
+            </div>
+          )}
+          <form onSubmit={handleRecoveryUpdate} className="mt-6 space-y-4">
+            <input
+              id="recovery-new-pw"
+              type="password"
+              required
+              minLength={6}
+              aria-label="New Password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="New password (min 6 chars)"
+              className="min-h-[50px] w-full rounded-xl border border-[#05573C]/50 bg-[#EFF7F2] px-4 text-sm text-slate-900"
+            />
+            <input
+              id="recovery-confirm-pw"
+              type="password"
+              required
+              minLength={6}
+              aria-label="Confirm New Password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Confirm new password"
+              className="min-h-[50px] w-full rounded-xl border border-[#05573C]/50 bg-[#EFF7F2] px-4 text-sm text-slate-900"
+            />
+            <button
+              type="submit"
+              disabled={loading}
+              className="min-h-[50px] w-full rounded-xl bg-[#05573C] px-4 text-sm font-bold text-white hover:bg-[#044731] disabled:opacity-60"
+            >
+              {loading ? 'Updating...' : 'Save New Password'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   // Frame_109: Auth Landing / Choice Screen
   if (mode === 'landing') {

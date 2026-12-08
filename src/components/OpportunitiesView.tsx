@@ -14,7 +14,8 @@ import type { Opportunity, OpportunityType, UserProfile } from '../types.ts';
 const TYPE_FILTERS: Array<OpportunityType | 'All'> = [
   'All',
   'Internship',
-  'Entry-Level Job',
+  'Employment',
+  'Fellowship',
   'Training Programme',
   'Scholarship',
 ];

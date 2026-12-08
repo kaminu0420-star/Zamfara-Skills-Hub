@@ -49,7 +49,9 @@ export interface Course {
 
 export type OpportunityType =
   | 'Internship'
+  | 'Employment'
   | 'Entry-Level Job'
+  | 'Fellowship'
   | 'Training Programme'
   | 'Scholarship';
 
@@ -62,6 +64,8 @@ export interface Opportunity {
   category: SkillCategory;
   deadline: string;
   compensation?: string;
+  eligibility?: string;
+  applicationUrl?: string;
   description: string;
   requirements: string[];
   applicationInstructions: string;
@@ -97,7 +101,7 @@ export interface NotificationItem {
   id: string;
   title: string;
   message: string;
-  type: 'course' | 'reminder' | 'opportunity' | 'announcement';
+  type: 'course' | 'reminder' | 'opportunity' | 'announcement' | 'certificate';
   createdAt: string;
   read: boolean;
   targetTab?: AppTab;
@@ -109,6 +113,22 @@ export interface CertificateRecord {
   category: SkillCategory;
   issuedAt: string;
   certificateCode: string;
+  certificateUrl?: string;
+  verificationStatus?: 'verified' | 'revoked';
+}
+
+export interface AiConversation {
+  id: string;
+  conversationTitle: string;
+  createdAt: string;
+}
+
+export interface AiMessage {
+  id: string;
+  conversationId: string;
+  role: 'user' | 'assistant';
+  messageContent: string;
+  createdAt: string;
 }
 
 export interface NotificationPrefs {
@@ -125,7 +145,9 @@ export interface UserProfile {
   phone?: string;
   lga?: string;
   bio?: string;
+  educationLevel?: string;
   avatar?: string;
+  role?: 'learner' | 'moderator' | 'admin';
   interests: SkillCategory[];
   onboardingCompleted: boolean;
   notificationPrefs: NotificationPrefs;

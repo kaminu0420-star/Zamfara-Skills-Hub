@@ -1,5 +1,7 @@
 import { COURSES, OPPORTUNITIES } from '../data/catalog.ts';
 import type {
+  AiConversation,
+  AiMessage,
   CertificateRecord,
   CommunityPost,
   CommunityReply,
@@ -18,6 +20,15 @@ const DEFAULT_PREFS: NotificationPrefs = {
   opportunities: true,
   communityUpdates: true,
 };
+
+const MISSING_SUPABASE_PROD_ERROR =
+  'Supabase backend is not configured for this deployment. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Netlify Environment Variables and redeploy.';
+
+function ensureLocalDevFallbackAllowed() {
+  if (import.meta.env.PROD) {
+    throw new Error(MISSING_SUPABASE_PROD_ERROR);
+  }
+}
 
 async function request<T>(
   url: string,
@@ -45,7 +56,27 @@ function normalizePhone(phone?: string): string | undefined {
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
-async function hydrateSupabaseUser(userId: string, fallbackEmail?: string): Promise<UserProfile> {
+function mapSupabaseAuthError(message: string, fallback: string): string {
+  const lower = message.toLowerCase();
+  if (lower.includes('already registered') || lower.includes('user already exists')) {
+    return 'An account with this email address already exists. Please sign in instead.';
+  }
+  if (lower.includes('invalid login credentials')) {
+    return 'Invalid email/phone or password. Please check your credentials and try again.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'Please confirm your email address using the link sent to your inbox before signing in.';
+  }
+  if (lower.includes('password should be at least')) {
+    return 'Password must be at least 6 characters long.';
+  }
+  return message || fallback;
+}
+
+export async function hydrateSupabaseUser(
+  userId: string,
+  fallbackEmail?: string
+): Promise<UserProfile> {
   if (!supabase) {
     throw new Error('Supabase client is not configured.');
   }
@@ -59,15 +90,21 @@ async function hydrateSupabaseUser(userId: string, fallbackEmail?: string): Prom
     appliedRes,
   ] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
-    supabase.from('enrollments').select('course_id').eq('user_id', userId),
-    supabase.from('lesson_progress').select('course_id, lesson_id').eq('user_id', userId),
+    supabase.from('enrollments').select('course_id').eq('learner_id', userId),
+    supabase
+      .from('lesson_progress')
+      .select('course_id, module_id, completion_status')
+      .eq('learner_id', userId)
+      .eq('completion_status', 'completed'),
     supabase
       .from('certificates')
-      .select('course_id, course_title, category, issued_at, certificate_code')
-      .eq('user_id', userId)
+      .select(
+        'course_id, course_title, category, issued_at, certificate_number, certificate_url, verification_status'
+      )
+      .eq('learner_id', userId)
       .order('issued_at', { ascending: false }),
-    supabase.from('saved_opportunities').select('opportunity_id').eq('user_id', userId),
-    supabase.from('opportunity_applications').select('opportunity_id').eq('user_id', userId),
+    supabase.from('saved_opportunities').select('opportunity_id').eq('learner_id', userId),
+    supabase.from('opportunity_applications').select('opportunity_id').eq('learner_id', userId),
   ]);
 
   if (profileRes.error) {
@@ -83,14 +120,27 @@ async function hydrateSupabaseUser(userId: string, fallbackEmail?: string): Prom
       typeof meta.full_name === 'string' && meta.full_name.trim()
         ? meta.full_name.trim()
         : email.split('@')[0] || 'Learner';
+    const rawPhone =
+      typeof meta.phone_number === 'string'
+        ? meta.phone_number
+        : typeof meta.phone === 'string'
+        ? meta.phone
+        : undefined;
+    const rawLocation =
+      typeof meta.location === 'string'
+        ? meta.location
+        : typeof meta.lga === 'string'
+        ? meta.lga
+        : 'Gusau';
+
     const { data: inserted, error: insertErr } = await supabase
       .from('profiles')
       .insert({
         id: userId,
         full_name: fullName,
         email,
-        phone: typeof meta.phone === 'string' ? normalizePhone(meta.phone) : null,
-        lga: typeof meta.lga === 'string' && meta.lga ? meta.lga : 'Gusau',
+        phone_number: normalizePhone(rawPhone) || null,
+        location: rawLocation || 'Gusau',
       })
       .select('*')
       .single();
@@ -103,9 +153,9 @@ async function hydrateSupabaseUser(userId: string, fallbackEmail?: string): Prom
   const completedLessonIds: Record<string, string[]> = {};
   for (const row of progressRes.data || []) {
     const cId = row.course_id as string;
-    const lId = row.lesson_id as string;
+    const mId = row.module_id as string;
     if (!completedLessonIds[cId]) completedLessonIds[cId] = [];
-    completedLessonIds[cId].push(lId);
+    completedLessonIds[cId].push(mId);
   }
 
   const certificates: CertificateRecord[] = (certsRes.data || []).map((c) => ({
@@ -113,7 +163,9 @@ async function hydrateSupabaseUser(userId: string, fallbackEmail?: string): Prom
     courseTitle: c.course_title as string,
     category: c.category as SkillCategory,
     issuedAt: c.issued_at as string,
-    certificateCode: c.certificate_code as string,
+    certificateCode: c.certificate_number as string,
+    certificateUrl: (c.certificate_url as string | null) || undefined,
+    verificationStatus: (c.verification_status as 'verified' | 'revoked') || 'verified',
   }));
 
   const rawPrefs = (profile.notification_prefs || {}) as Partial<NotificationPrefs>;
@@ -122,10 +174,12 @@ async function hydrateSupabaseUser(userId: string, fallbackEmail?: string): Prom
     id: profile.id as string,
     fullName: profile.full_name as string,
     email: profile.email as string,
-    phone: (profile.phone as string | null) || undefined,
-    lga: (profile.lga as string | null) || 'Gusau',
+    phone: (profile.phone_number as string | null) || undefined,
+    lga: (profile.location as string | null) || 'Gusau',
     bio: (profile.bio as string | null) || '',
-    avatar: (profile.avatar_url as string | null) || 'preset:emerald',
+    educationLevel: (profile.education_level as string | null) || '',
+    avatar: (profile.profile_picture as string | null) || 'preset:emerald',
+    role: (profile.role as UserProfile['role']) || 'learner',
     interests: Array.isArray(profile.interests)
       ? (profile.interests as SkillCategory[])
       : ['UI/UX Design', 'Web Development'],
@@ -220,6 +274,13 @@ async function fetchSupabasePosts(viewerId: string): Promise<CommunityPost[]> {
   });
 }
 
+export interface RegisterResult {
+  token: string | null;
+  user: UserProfile | null;
+  emailVerificationRequired?: boolean;
+  message?: string;
+}
+
 export const api = {
   getRestoredSession: async (): Promise<{ token: string; user: UserProfile } | null> => {
     if (!isSupabaseConfigured || !supabase) return null;
@@ -248,22 +309,22 @@ export const api = {
             id,
             title,
             category,
-            level,
+            difficulty_level,
             duration,
             instructor,
             description,
             objectives,
-            image_url,
+            thumbnail_url,
             certification_enabled,
             certification_rule,
             popularity,
-            lessons (
+            course_modules (
               id,
-              sort_order,
+              module_order,
               title,
               duration_minutes,
-              type,
-              summary,
+              module_type,
+              description,
               content,
               key_takeaways,
               video_highlights,
@@ -271,38 +332,40 @@ export const api = {
             )
           `
           )
+          .eq('published_status', 'published')
           .order('popularity', { ascending: false }),
-        supabase.from('opportunities').select('*').eq('is_active', true).order('deadline'),
+        supabase.from('opportunities').select('*').eq('status', 'active').order('deadline'),
       ]);
 
       const dbCourses: Course[] =
         !coursesRes.error && coursesRes.data && coursesRes.data.length > 0
           ? coursesRes.data.map((c) => {
-              const rawLessons = Array.isArray(c.lessons) ? c.lessons : [];
-              const sortedLessons = [...rawLessons].sort((a, b) => a.sort_order - b.sort_order);
+              const rawModules = Array.isArray(c.course_modules) ? c.course_modules : [];
+              const sortedModules = [...rawModules].sort((a, b) => a.module_order - b.module_order);
               return {
                 id: c.id as string,
                 title: c.title as string,
                 category: c.category as SkillCategory,
-                level: c.level as Course['level'],
+                level: c.difficulty_level as Course['level'],
                 duration: c.duration as string,
                 instructor: c.instructor as Course['instructor'],
                 description: c.description as string,
                 objectives: (c.objectives as string[]) || [],
-                imageUrl: (c.image_url as string | null) || undefined,
+                imageUrl: (c.thumbnail_url as string | null) || undefined,
                 certificationEnabled: Boolean(c.certification_enabled),
                 certificationRule: c.certification_rule as string,
                 popularity: Number(c.popularity) || 0,
-                lessons: sortedLessons.map((l) => ({
-                  id: l.id as string,
-                  title: l.title as string,
-                  durationMinutes: Number(l.duration_minutes),
-                  type: l.type as Course['lessons'][number]['type'],
-                  summary: l.summary as string,
-                  content: (l.content as string[]) || [],
-                  keyTakeaways: (l.key_takeaways as string[]) || [],
-                  videoHighlights: (l.video_highlights as string[] | null) || undefined,
-                  quizQuestion: (l.quiz_question as Course['lessons'][number]['quizQuestion']) || undefined,
+                lessons: sortedModules.map((m) => ({
+                  id: m.id as string,
+                  title: m.title as string,
+                  durationMinutes: Number(m.duration_minutes),
+                  type: m.module_type as Course['lessons'][number]['type'],
+                  summary: m.description as string,
+                  content: (m.content as string[]) || [],
+                  keyTakeaways: (m.key_takeaways as string[]) || [],
+                  videoHighlights: (m.video_highlights as string[] | null) || undefined,
+                  quizQuestion:
+                    (m.quiz_question as Course['lessons'][number]['quizQuestion']) || undefined,
                 })),
               };
             })
@@ -315,10 +378,12 @@ export const api = {
               title: o.title as string,
               organization: o.organization as string,
               location: o.location as string,
-              type: o.type as Opportunity['type'],
+              type: o.opportunity_type as Opportunity['type'],
               category: o.category as SkillCategory,
               deadline: o.deadline as string,
               compensation: (o.compensation as string | null) || undefined,
+              eligibility: (o.eligibility as string | null) || undefined,
+              applicationUrl: (o.application_url as string | null) || undefined,
               description: o.description as string,
               requirements: (o.requirements as string[]) || [],
               applicationInstructions: o.application_instructions as string,
@@ -327,6 +392,10 @@ export const api = {
           : OPPORTUNITIES;
 
       return { courses: dbCourses, opportunities: dbOpps };
+    }
+
+    if (import.meta.env.PROD) {
+      return { courses: COURSES, opportunities: OPPORTUNITIES };
     }
 
     return request<{
@@ -341,39 +410,83 @@ export const api = {
     phone?: string;
     password: string;
     confirmPassword: string;
-  }) => {
+  }): Promise<RegisterResult> => {
+    const trimmedName = payload.fullName.trim();
+    const cleanEmail = payload.email.trim().toLowerCase();
+    const normalizedPhone = normalizePhone(payload.phone);
+
+    if (trimmedName.length < 2 || trimmedName.length > 80) {
+      throw new Error('Please enter your full name (2–80 characters).');
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      throw new Error('Please enter a valid email address.');
+    }
+    if (normalizedPhone && !/^\+?[0-9]{7,15}$/.test(normalizedPhone)) {
+      throw new Error('Please enter a valid phone number or leave it blank.');
+    }
+    if (payload.password.length < 6) {
+      throw new Error('Password must be at least 6 characters long.');
+    }
+    if (payload.password !== payload.confirmPassword) {
+      throw new Error('Passwords do not match.');
+    }
+
     if (isSupabaseConfigured && supabase) {
-      if (payload.password !== payload.confirmPassword) {
-        throw new Error('Passwords do not match.');
-      }
-      const normalizedPhone = normalizePhone(payload.phone);
       const { data, error } = await supabase.auth.signUp({
-        email: payload.email.trim().toLowerCase(),
+        email: cleanEmail,
         password: payload.password,
         options: {
+          emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
           data: {
-            full_name: payload.fullName.trim(),
-            phone: normalizedPhone || null,
-            lga: 'Gusau',
+            full_name: trimmedName,
+            phone_number: normalizedPhone || null,
+            location: 'Gusau',
           },
         },
       });
+
       if (error) {
-        throw new Error(error.message || 'Unable to create account.');
+        throw new Error(mapSupabaseAuthError(error.message, 'Unable to create account.'));
       }
-      if (!data.session || !data.user) {
-        throw new Error(
-          'Account created! Please check your email inbox to confirm your address before signing in.'
-        );
+
+      if (!data.user) {
+        throw new Error('Account creation did not return a user record. Please try again.');
       }
+
+      // Supabase returns empty identities if user email already exists when confirmation is enabled
+      if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        throw new Error('An account with this email address already exists. Please sign in.');
+      }
+
+      if (!data.session) {
+        return {
+          token: null,
+          user: null,
+          emailVerificationRequired: true,
+          message:
+            'Account created! Please check your email inbox and click the verification link before signing in.',
+        };
+      }
+
       const user = await hydrateSupabaseUser(data.user.id, data.user.email);
-      return { token: data.session.access_token, user };
+      return {
+        token: data.session.access_token,
+        user,
+        emailVerificationRequired: false,
+      };
     }
 
-    return request<{ token: string; user: UserProfile }>('/api/auth/register', {
+    ensureLocalDevFallbackAllowed();
+
+    const localRes = await request<{ token: string; user: UserProfile }>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    return {
+      token: localRes.token,
+      user: localRes.user,
+      emailVerificationRequired: false,
+    };
   },
 
   login: async (payload: { identifier: string; password: string }) => {
@@ -385,7 +498,12 @@ export const api = {
           password: payload.password,
         });
         if (error || !data.session || !data.user) {
-          throw new Error(error?.message || 'Invalid credentials. Check your email and password.');
+          throw new Error(
+            mapSupabaseAuthError(
+              error?.message || '',
+              'Invalid credentials. Check your email and password.'
+            )
+          );
         }
         const user = await hydrateSupabaseUser(data.user.id, data.user.email);
         return { token: data.session.access_token, user };
@@ -414,6 +532,8 @@ export const api = {
       const user = await hydrateSupabaseUser(sessionData.user.id, sessionData.user.email);
       return { token: sessionData.session.access_token, user };
     }
+
+    ensureLocalDevFallbackAllowed();
 
     return request<{ token: string; user: UserProfile }>('/api/auth/login', {
       method: 'POST',
@@ -447,6 +567,8 @@ export const api = {
       return { token: sessionData.session.access_token, user };
     }
 
+    ensureLocalDevFallbackAllowed();
+
     return request<{ token: string; user: UserProfile }>('/api/auth/demo', {
       method: 'POST',
     });
@@ -456,10 +578,10 @@ export const api = {
     if (isSupabaseConfigured && supabase) {
       const trimmed = identifier.trim();
       if (!trimmed.includes('@')) {
-        throw new Error('Please enter your registered email address to receive a password reset email.');
+        throw new Error('Please enter your registered email address to receive a password reset link.');
       }
       const { error } = await supabase.auth.resetPasswordForEmail(trimmed.toLowerCase(), {
-        redirectTo: window.location.origin,
+        redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
       });
       if (error) {
         throw new Error(error.message || 'Could not send reset email.');
@@ -469,17 +591,35 @@ export const api = {
       };
     }
 
+    ensureLocalDevFallbackAllowed();
+
     return request<{ message: string; resetCodePreview?: string }>('/api/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify({ identifier }),
     });
   },
 
-  resetPassword: (payload: { identifier: string; code: string; newPassword: string }) =>
-    request<{ message: string }>('/api/auth/reset-password', {
+  updatePasswordFromRecovery: async (newPassword: string) => {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Password recovery link is only available with Supabase Auth.');
+    }
+    if (newPassword.length < 6) {
+      throw new Error('New password must be at least 6 characters long.');
+    }
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      throw new Error(error.message || 'Unable to update password.');
+    }
+    return { message: 'Your password has been reset successfully.' };
+  },
+
+  resetPassword: (payload: { identifier: string; code: string; newPassword: string }) => {
+    ensureLocalDevFallbackAllowed();
+    return request<{ message: string }>('/api/auth/reset-password', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
+    });
+  },
 
   changePassword: async (
     token: string,
@@ -505,6 +645,8 @@ export const api = {
       return { message: 'Password updated successfully.' };
     }
 
+    ensureLocalDevFallbackAllowed();
+
     return request<{ message: string }>(
       '/api/auth/change-password',
       {
@@ -524,10 +666,13 @@ export const api = {
       const updates: Record<string, unknown> = {};
       if (typeof payload.fullName === 'string') updates.full_name = payload.fullName.trim();
       if (typeof payload.email === 'string') updates.email = payload.email.trim().toLowerCase();
-      if (payload.phone !== undefined) updates.phone = normalizePhone(payload.phone) || null;
-      if (typeof payload.lga === 'string') updates.lga = payload.lga.trim();
+      if (payload.phone !== undefined) updates.phone_number = normalizePhone(payload.phone) || null;
+      if (typeof payload.lga === 'string') updates.location = payload.lga.trim();
       if (typeof payload.bio === 'string') updates.bio = payload.bio.trim();
-      if (typeof payload.avatar === 'string') updates.avatar_url = payload.avatar;
+      if (typeof payload.educationLevel === 'string') {
+        updates.education_level = payload.educationLevel.trim();
+      }
+      if (typeof payload.avatar === 'string') updates.profile_picture = payload.avatar;
       if (Array.isArray(payload.interests)) updates.interests = payload.interests;
       if (typeof payload.onboardingCompleted === 'boolean') {
         updates.onboarding_completed = payload.onboardingCompleted;
@@ -556,6 +701,8 @@ export const api = {
       return { user };
     }
 
+    ensureLocalDevFallbackAllowed();
+
     return request<{ user: UserProfile }>(
       '/api/profile',
       {
@@ -572,14 +719,16 @@ export const api = {
       const userId = authData.user?.id;
       if (!userId) throw new Error('Authentication required.');
 
-      const { error } = await supabase
-        .from('enrollments')
-        .upsert({ user_id: userId, course_id: courseId }, { onConflict: 'user_id,course_id' });
+      const { error } = await supabase.rpc('enroll_in_course', {
+        p_course_id: courseId,
+      });
       if (error) throw new Error(error.message || 'Unable to enroll in course.');
 
       const user = await hydrateSupabaseUser(userId, authData.user?.email);
       return { user };
     }
+
+    ensureLocalDevFallbackAllowed();
 
     return request<{ user: UserProfile }>(
       `/api/courses/${encodeURIComponent(courseId)}/enroll`,
@@ -600,14 +749,14 @@ export const api = {
       if (!userId) throw new Error('Authentication required.');
 
       const { data: rpcData, error } = await supabase.rpc(
-        'complete_lesson_and_issue_certificate',
+        'complete_module_and_issue_certificate',
         {
           p_course_id: courseId,
-          p_lesson_id: lessonId,
+          p_module_id: lessonId,
           p_completed: completed,
         }
       );
-      if (error) throw new Error(error.message || 'Unable to update lesson progress.');
+      if (error) throw new Error(error.message || 'Unable to update module progress.');
 
       const user = await hydrateSupabaseUser(userId, authData.user?.email);
       const newlyIssuedCertificate =
@@ -615,6 +764,8 @@ export const api = {
           ?.newlyIssuedCertificate ?? null;
       return { user, newlyIssuedCertificate };
     }
+
+    ensureLocalDevFallbackAllowed();
 
     return request<{
       user: UserProfile;
@@ -638,7 +789,7 @@ export const api = {
       const { data: existing } = await supabase
         .from('saved_opportunities')
         .select('id')
-        .eq('user_id', userId)
+        .eq('learner_id', userId)
         .eq('opportunity_id', opportunityId)
         .maybeSingle();
 
@@ -648,13 +799,15 @@ export const api = {
       } else {
         const { error } = await supabase
           .from('saved_opportunities')
-          .insert({ user_id: userId, opportunity_id: opportunityId });
+          .insert({ learner_id: userId, opportunity_id: opportunityId });
         if (error) throw new Error(error.message);
       }
 
       const user = await hydrateSupabaseUser(userId, authData.user?.email);
       return { user };
     }
+
+    ensureLocalDevFallbackAllowed();
 
     return request<{ user: UserProfile }>(
       `/api/opportunities/${encodeURIComponent(opportunityId)}/save`,
@@ -672,14 +825,16 @@ export const api = {
       const { error } = await supabase
         .from('opportunity_applications')
         .upsert(
-          { user_id: userId, opportunity_id: opportunityId },
-          { onConflict: 'user_id,opportunity_id' }
+          { learner_id: userId, opportunity_id: opportunityId, status: 'submitted' },
+          { onConflict: 'learner_id,opportunity_id' }
         );
       if (error) throw new Error(error.message || 'Unable to submit application.');
 
       const user = await hydrateSupabaseUser(userId, authData.user?.email);
       return { user };
     }
+
+    ensureLocalDevFallbackAllowed();
 
     return request<{ user: UserProfile }>(
       `/api/opportunities/${encodeURIComponent(opportunityId)}/apply`,
@@ -697,6 +852,8 @@ export const api = {
       return { posts };
     }
 
+    ensureLocalDevFallbackAllowed();
+
     return request<{ posts: CommunityPost[] }>('/api/community/posts', {}, token);
   },
 
@@ -711,7 +868,7 @@ export const api = {
 
       const { data: prof } = await supabase
         .from('profiles')
-        .select('full_name, lga')
+        .select('full_name, location')
         .eq('id', userId)
         .single();
 
@@ -720,7 +877,7 @@ export const api = {
         .insert({
           author_id: userId,
           author_name: prof?.full_name || 'Zamfara Learner',
-          author_role: `Learner · ${prof?.lga || 'Zamfara'}`,
+          author_role: `Learner · ${prof?.location || 'Zamfara'}`,
           category: payload.category,
           title: payload.title.trim(),
           body: payload.body.trim(),
@@ -737,6 +894,8 @@ export const api = {
       if (!post) throw new Error('Post created but could not be loaded.');
       return { post };
     }
+
+    ensureLocalDevFallbackAllowed();
 
     return request<{ post: CommunityPost }>(
       '/api/community/posts',
@@ -781,6 +940,8 @@ export const api = {
       return { post };
     }
 
+    ensureLocalDevFallbackAllowed();
+
     return request<{ post: CommunityPost }>(
       `/api/community/posts/${encodeURIComponent(postId)}/like`,
       { method: 'POST' },
@@ -796,7 +957,7 @@ export const api = {
 
       const { data: prof } = await supabase
         .from('profiles')
-        .select('full_name, lga')
+        .select('full_name, location')
         .eq('id', userId)
         .single();
 
@@ -804,7 +965,7 @@ export const api = {
         post_id: postId,
         author_id: userId,
         author_name: prof?.full_name || 'Zamfara Learner',
-        author_role: `Learner · ${prof?.lga || 'Zamfara'}`,
+        author_role: `Learner · ${prof?.location || 'Zamfara'}`,
         body: body.trim(),
       });
       if (error) throw new Error(error.message || 'Unable to send reply.');
@@ -814,6 +975,8 @@ export const api = {
       if (!post) throw new Error('Post not found.');
       return { post };
     }
+
+    ensureLocalDevFallbackAllowed();
 
     return request<{ post: CommunityPost }>(
       `/api/community/posts/${encodeURIComponent(postId)}/reply`,
@@ -860,6 +1023,8 @@ export const api = {
       };
     }
 
+    ensureLocalDevFallbackAllowed();
+
     return request<{ message: string; hidden: boolean; post: CommunityPost }>(
       `/api/community/posts/${encodeURIComponent(postId)}/report`,
       {
@@ -876,25 +1041,27 @@ export const api = {
       const userId = authData.user?.id;
       if (!userId) throw new Error('Authentication required.');
 
-      const [notifsRes, readsRes] = await Promise.all([
-        supabase.from('notifications').select('*').order('created_at', { ascending: false }),
-        supabase.from('notification_reads').select('notification_id').eq('user_id', userId),
-      ]);
+      const { data, error } = await supabase
+        .from('notifications')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false });
 
-      if (notifsRes.error) throw new Error(notifsRes.error.message);
+      if (error) throw new Error(error.message);
 
-      const readSet = new Set((readsRes.data || []).map((r) => r.notification_id as string));
-      const notifications: NotificationItem[] = (notifsRes.data || []).map((n) => ({
+      const notifications: NotificationItem[] = (data || []).map((n) => ({
         id: n.id as string,
         title: n.title as string,
         message: n.message as string,
-        type: n.type as NotificationItem['type'],
+        type: n.notification_type as NotificationItem['type'],
         createdAt: n.created_at as string,
         targetTab: (n.target_tab as NotificationItem['targetTab']) || undefined,
-        read: readSet.has(n.id as string),
+        read: Boolean(n.is_read),
       }));
       return { notifications };
     }
+
+    ensureLocalDevFallbackAllowed();
 
     return request<{ notifications: NotificationItem[] }>('/api/notifications', {}, token);
   },
@@ -905,23 +1072,23 @@ export const api = {
       const userId = authData.user?.id;
       if (!userId) throw new Error('Authentication required.');
 
-      let targetIds: string[] = [];
+      let query = supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .eq('user_id', userId);
+
       if (id) {
-        targetIds = [id];
+        query = query.eq('id', id);
       } else {
-        const { data } = await supabase.from('notifications').select('id');
-        targetIds = (data || []).map((n) => n.id as string);
+        query = query.eq('is_read', false);
       }
 
-      if (targetIds.length > 0) {
-        const rows = targetIds.map((nid) => ({ user_id: userId, notification_id: nid }));
-        const { error } = await supabase
-          .from('notification_reads')
-          .upsert(rows, { onConflict: 'user_id,notification_id' });
-        if (error) throw new Error(error.message);
-      }
-      return { readNotificationIds: targetIds };
+      const { data, error } = await query.select('id');
+      if (error) throw new Error(error.message);
+      return { readNotificationIds: (data || []).map((row) => row.id as string) };
     }
+
+    ensureLocalDevFallbackAllowed();
 
     return request<{ readNotificationIds: string[] }>(
       '/api/notifications/read',
@@ -933,16 +1100,70 @@ export const api = {
     );
   },
 
-  askStudyHelper: (
+  getAiConversations: async (): Promise<AiConversation[]> => {
+    if (!isSupabaseConfigured || !supabase) return [];
+    const { data: authData } = await supabase.auth.getUser();
+    const userId = authData.user?.id;
+    if (!userId) return [];
+
+    const { data, error } = await supabase
+      .from('ai_conversations')
+      .select('id, conversation_title, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(error.message);
+    return (data || []).map((row) => ({
+      id: row.id as string,
+      conversationTitle: row.conversation_title as string,
+      createdAt: row.created_at as string,
+    }));
+  },
+
+  getAiMessages: async (conversationId: string): Promise<AiMessage[]> => {
+    if (!isSupabaseConfigured || !supabase) return [];
+    const { data, error } = await supabase
+      .from('ai_messages')
+      .select('id, conversation_id, role, message_content, created_at')
+      .eq('conversation_id', conversationId)
+      .order('created_at', { ascending: true });
+    if (error) throw new Error(error.message);
+    return (data || []).map((row) => ({
+      id: row.id as string,
+      conversationId: row.conversation_id as string,
+      role: row.role as 'user' | 'assistant',
+      messageContent: row.message_content as string,
+      createdAt: row.created_at as string,
+    }));
+  },
+
+  askStudyHelper: async (
     token: string,
-    payload: { question: string; courseTitle?: string; lessonTitle?: string }
-  ) =>
-    request<{ answer: string }>(
-      '/api/ai/study-helper',
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      },
-      token
-    ),
+    payload: {
+      question: string;
+      courseTitle?: string;
+      lessonTitle?: string;
+      conversationId?: string;
+    }
+  ): Promise<{ answer: string; conversationId?: string }> => {
+    try {
+      return await request<{ answer: string; conversationId?: string }>(
+        '/api/ai/study-helper',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+        token
+      );
+    } catch (err) {
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase.functions.invoke('ai-study-helper', {
+          body: payload,
+        });
+        if (!error && data?.answer) {
+          return data as { answer: string; conversationId?: string };
+        }
+      }
+      throw err;
+    }
+  },
 };

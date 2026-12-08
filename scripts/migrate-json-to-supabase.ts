@@ -12,6 +12,7 @@ interface LegacyUser {
   phone?: string;
   lga?: string;
   bio?: string;
+  educationLevel?: string;
   avatar?: string;
   interests?: string[];
   onboardingCompleted?: boolean;
@@ -84,6 +85,32 @@ function parseArgs() {
   return { dryRun, filePath };
 }
 
+function normalizePhone(phone?: string): string | null {
+  if (!phone || typeof phone !== 'string') return null;
+  const cleaned = phone.replace(/[\s\-()]/g, '').trim();
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+function validateStore(store: LegacyStore) {
+  const errors: string[] = [];
+  for (const u of store.users || []) {
+    if (!u.email || !u.email.includes('@')) {
+      errors.push(`Invalid user email for legacy ID "${u.id}": ${u.email}`);
+    }
+    if (!u.fullName || u.fullName.trim().length < 2) {
+      errors.push(`Invalid user fullName for legacy ID "${u.id}"`);
+    }
+  }
+  for (const p of store.posts || []) {
+    if (!p.id || !p.title || !p.body) {
+      errors.push(`Incomplete community post record: ${p.id}`);
+    }
+  }
+  if (errors.length > 0) {
+    throw new Error(`Legacy store validation failed:\n- ${errors.join('\n- ')}`);
+  }
+}
+
 async function run() {
   const { dryRun, filePath } = parseArgs();
   if (!fs.existsSync(filePath)) {
@@ -93,16 +120,45 @@ async function run() {
 
   const raw = fs.readFileSync(filePath, 'utf8');
   const store = JSON.parse(raw) as LegacyStore;
+  validateStore(store);
+
   const users = store.users || [];
   const posts = store.posts || [];
   const notifications = store.notifications || [];
 
+  const summary = {
+    usersProcessed: users.length,
+    enrollmentsMigrated: 0,
+    modulesCompletedMigrated: 0,
+    certificatesMigrated: 0,
+    savedOpportunitiesMigrated: 0,
+    applicationsMigrated: 0,
+    notificationsMigrated: 0,
+    postsMigrated: posts.length,
+    repliesMigrated: 0,
+  };
+
+  for (const u of users) {
+    summary.enrollmentsMigrated += u.enrolledCourseIds?.length || 0;
+    for (const ids of Object.values(u.completedLessonIds || {})) {
+      summary.modulesCompletedMigrated += ids.length;
+    }
+    summary.certificatesMigrated += u.certificates?.length || 0;
+    summary.savedOpportunitiesMigrated += u.savedOpportunityIds?.length || 0;
+    summary.applicationsMigrated += u.appliedOpportunityIds?.length || 0;
+    summary.notificationsMigrated += notifications.length;
+  }
+  for (const p of posts) {
+    summary.repliesMigrated += p.replies?.length || 0;
+  }
+
   console.log(
-    `Found ${users.length} user(s), ${posts.length} post(s), and ${notifications.length} notification(s) in ${filePath}.`
+    `Validated legacy store (${filePath}): ${users.length} user(s), ${posts.length} post(s), ${notifications.length} template notification(s).`
   );
+  console.log('Migration plan summary:', JSON.stringify(summary));
 
   if (dryRun) {
-    console.log('Dry-run complete. No database changes were written.');
+    console.log('Dry-run complete. No database changes were written and hub-store.json remains untouched.');
     return;
   }
 
@@ -120,25 +176,7 @@ async function run() {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
-  // 1. Notifications
-  for (const n of notifications) {
-    const { error } = await supabase.from('notifications').upsert(
-      {
-        id: n.id,
-        title: n.title,
-        message: n.message,
-        type: n.type,
-        target_tab: n.targetTab || null,
-        created_at: n.createdAt,
-      },
-      { onConflict: 'id' }
-    );
-    if (error) {
-      throw new Error(`Failed migrating notification ${n.id}: ${error.message}`);
-    }
-  }
-
-  // 2. Users -> Auth + Profiles + Enrollments + Lesson Progress + Certificates + Opportunities
+  // 1. Users -> Auth + Profiles + Enrollments + Lesson Progress + Certificates + Opportunities + Notifications
   const legacyToUuid = new Map<string, string>();
   const { data: listedAuth } = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
   const authByEmail = new Map<string, string>();
@@ -148,6 +186,7 @@ async function run() {
 
   for (const u of users) {
     const email = u.email.trim().toLowerCase();
+    const cleanedPhone = normalizePhone(u.phone);
     let userId = authByEmail.get(email);
 
     if (!userId) {
@@ -155,9 +194,9 @@ async function run() {
         email,
         email_confirm: true,
         user_metadata: {
-          full_name: u.fullName,
-          phone: u.phone || null,
-          lga: u.lga || 'Gusau',
+          full_name: u.fullName.trim(),
+          phone_number: cleanedPhone,
+          location: u.lga || 'Gusau',
         },
       });
       if (createErr || !created.user) {
@@ -173,12 +212,13 @@ async function run() {
       {
         id: userId,
         legacy_id: u.id,
-        full_name: u.fullName,
+        full_name: u.fullName.trim(),
         email,
-        phone: u.phone || null,
-        lga: u.lga || 'Gusau',
+        phone_number: cleanedPhone,
+        location: u.lga || 'Gusau',
         bio: u.bio || '',
-        avatar_url: u.avatar || 'preset:emerald',
+        education_level: u.educationLevel || '',
+        profile_picture: u.avatar || 'preset:emerald',
         interests: u.interests || ['UI/UX Design', 'Web Development'],
         onboarding_completed: Boolean(u.onboardingCompleted),
         notification_prefs: u.notificationPrefs || {
@@ -197,66 +237,95 @@ async function run() {
 
     if (u.enrolledCourseIds?.length) {
       const { error } = await supabase.from('enrollments').upsert(
-        u.enrolledCourseIds.map((courseId) => ({ user_id: userId!, course_id: courseId })),
-        { onConflict: 'user_id,course_id' }
+        u.enrolledCourseIds.map((courseId) => ({
+          learner_id: userId!,
+          course_id: courseId,
+          enrollment_status: 'active',
+        })),
+        { onConflict: 'learner_id,course_id' }
       );
       if (error) throw new Error(`Failed migrating enrollments for ${email}: ${error.message}`);
     }
 
-    const progressRows: Array<{ user_id: string; course_id: string; lesson_id: string }> = [];
+    const progressRows: Array<{
+      learner_id: string;
+      course_id: string;
+      module_id: string;
+      completion_status: string;
+    }> = [];
     for (const [courseId, lessonIds] of Object.entries(u.completedLessonIds || {})) {
-      for (const lessonId of lessonIds) {
-        progressRows.push({ user_id: userId, course_id: courseId, lesson_id: lessonId });
+      for (const moduleId of lessonIds) {
+        progressRows.push({
+          learner_id: userId,
+          course_id: courseId,
+          module_id: moduleId,
+          completion_status: 'completed',
+        });
       }
     }
     if (progressRows.length) {
       const { error } = await supabase
         .from('lesson_progress')
-        .upsert(progressRows, { onConflict: 'user_id,course_id,lesson_id' });
+        .upsert(progressRows, { onConflict: 'learner_id,course_id,module_id' });
       if (error) throw new Error(`Failed migrating lesson progress for ${email}: ${error.message}`);
     }
 
     if (u.certificates?.length) {
       const { error } = await supabase.from('certificates').upsert(
         u.certificates.map((cert) => ({
-          user_id: userId!,
+          learner_id: userId!,
           course_id: cert.courseId,
           course_title: cert.courseTitle,
           category: cert.category,
-          certificate_code: cert.certificateCode,
+          certificate_number: cert.certificateCode,
+          verification_status: 'verified',
           issued_at: cert.issuedAt,
         })),
-        { onConflict: 'user_id,course_id' }
+        { onConflict: 'learner_id,course_id' }
       );
       if (error) throw new Error(`Failed migrating certificates for ${email}: ${error.message}`);
     }
 
     if (u.savedOpportunityIds?.length) {
       const { error } = await supabase.from('saved_opportunities').upsert(
-        u.savedOpportunityIds.map((oppId) => ({ user_id: userId!, opportunity_id: oppId })),
-        { onConflict: 'user_id,opportunity_id' }
+        u.savedOpportunityIds.map((oppId) => ({ learner_id: userId!, opportunity_id: oppId })),
+        { onConflict: 'learner_id,opportunity_id' }
       );
       if (error) throw new Error(`Failed migrating saved opportunities for ${email}: ${error.message}`);
     }
 
     if (u.appliedOpportunityIds?.length) {
       const { error } = await supabase.from('opportunity_applications').upsert(
-        u.appliedOpportunityIds.map((oppId) => ({ user_id: userId!, opportunity_id: oppId })),
-        { onConflict: 'user_id,opportunity_id' }
+        u.appliedOpportunityIds.map((oppId) => ({
+          learner_id: userId!,
+          opportunity_id: oppId,
+          status: 'submitted',
+        })),
+        { onConflict: 'learner_id,opportunity_id' }
       );
       if (error) throw new Error(`Failed migrating applications for ${email}: ${error.message}`);
     }
 
-    if (u.readNotificationIds?.length) {
-      const { error } = await supabase.from('notification_reads').upsert(
-        u.readNotificationIds.map((nid) => ({ user_id: userId!, notification_id: nid })),
-        { onConflict: 'user_id,notification_id' }
+    if (notifications.length) {
+      const readSet = new Set(u.readNotificationIds || []);
+      const { error } = await supabase.from('notifications').upsert(
+        notifications.map((n) => ({
+          user_id: userId!,
+          legacy_id: n.id,
+          title: n.title,
+          message: n.message,
+          notification_type: n.type,
+          is_read: readSet.has(n.id),
+          target_tab: n.targetTab || null,
+          created_at: n.createdAt,
+        })),
+        { onConflict: 'user_id,legacy_id' }
       );
-      if (error) throw new Error(`Failed migrating read notifications for ${email}: ${error.message}`);
+      if (error) throw new Error(`Failed migrating notifications for ${email}: ${error.message}`);
     }
   }
 
-  // 3. Community Posts, Replies, Likes & Reports
+  // 2. Community Posts, Replies, Likes & Reports
   for (const p of posts) {
     const authorUuid = legacyToUuid.get(p.authorId) || null;
     const { data: upsertedPost, error: postErr } = await supabase
@@ -325,7 +394,7 @@ async function run() {
     }
   }
 
-  console.log('Migration to Supabase PostgreSQL completed successfully.');
+  console.log('Migration to Supabase PostgreSQL completed cleanly without duplicates.');
 }
 
 run().catch((err) => {

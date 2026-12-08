@@ -1,4 +1,4 @@
-import { Bell, BookOpen, Briefcase, Megaphone, Sparkles, X } from 'lucide-react';
+import { Award, Bell, BookOpen, Briefcase, Megaphone, Sparkles, X } from 'lucide-react';
 import type { AppTab, NotificationItem } from '../types.ts';
 
 export function NotificationsSheet({
@@ -24,7 +24,10 @@ export function NotificationsSheet({
         return <Briefcase className="h-4 w-4 text-sky-700" />;
       case 'announcement':
         return <Megaphone className="h-4 w-4 text-amber-700" />;
+      case 'certificate':
+        return <Award className="h-4 w-4 text-amber-700" />;
       case 'reminder':
+      default:
         return <Sparkles className="h-4 w-4 text-emerald-700" />;
     }
   };

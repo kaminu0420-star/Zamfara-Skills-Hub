@@ -32,7 +32,7 @@ export async function uploadLearnerAvatar(userId: string, file: File): Promise<s
     const objectPath = `${userId}/avatar-${Date.now()}.${ext}`;
 
     const { error: uploadError } = await supabase.storage
-      .from('avatars')
+      .from('profile-pictures')
       .upload(objectPath, file, {
         cacheControl: '3600',
         contentType: file.type,
@@ -40,12 +40,12 @@ export async function uploadLearnerAvatar(userId: string, file: File): Promise<s
       });
 
     if (uploadError) {
-      throw new Error(uploadError.message || 'Unable to upload avatar to storage.');
+      throw new Error(uploadError.message || 'Unable to upload profile picture to storage.');
     }
 
-    const { data } = supabase.storage.from('avatars').getPublicUrl(objectPath);
+    const { data } = supabase.storage.from('profile-pictures').getPublicUrl(objectPath);
     if (!data?.publicUrl) {
-      throw new Error('Avatar uploaded, but public URL could not be resolved.');
+      throw new Error('Profile picture uploaded, but public URL could not be resolved.');
     }
     return data.publicUrl;
   }
@@ -54,4 +54,21 @@ export async function uploadLearnerAvatar(userId: string, file: File): Promise<s
     throw new Error('Please choose an image smaller than 280KB.');
   }
   return readFileAsDataUrl(file);
+}
+
+export async function getSignedStorageUrl(
+  bucket: 'learning-materials' | 'certificates',
+  objectPath: string,
+  expiresInSeconds = 300
+): Promise<string> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase Storage is not configured.');
+  }
+  const { data, error } = await supabase.storage
+    .from(bucket)
+    .createSignedUrl(objectPath, expiresInSeconds);
+  if (error || !data?.signedUrl) {
+    throw new Error(error?.message || 'Unable to create signed file URL.');
+  }
+  return data.signedUrl;
 }

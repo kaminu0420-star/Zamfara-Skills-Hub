@@ -659,6 +659,8 @@ export const OPPORTUNITIES: Opportunity[] = [
     category: 'UI/UX Design',
     deadline: '2027-02-15',
     compensation: '₦65,000 / month stipend',
+    eligibility: 'Early-career product designers based in Gusau or neighboring Zamfara LGAs.',
+    applicationUrl: 'mailto:talent@savannahciviclab.ng',
     description:
       'Join a 12-week paid internship collaborating with product mentors to design citizen service portals and mobile tools for SMEs in Zamfara State.',
     requirements: [
@@ -675,12 +677,14 @@ export const OPPORTUNITIES: Opportunity[] = [
     title: 'Northern Nigeria Web Engineering Fellowship',
     organization: 'Arewa Innovation Network',
     location: 'Remote · Zamfara Cohort',
-    type: 'Training Programme',
+    type: 'Fellowship',
     category: 'Web Development',
     deadline: '2027-01-30',
     compensation: 'Full tuition + data allowance',
+    eligibility: 'Emerging frontend developers aged 18–30 resident in Zamfara State.',
+    applicationUrl: 'mailto:fellowships@arewainnovation.org',
     description:
-      'An intensive 8-week mentorship cohort pairing emerging frontend developers in Zamfara with senior Nigerian engineers on real open-source projects.',
+      'An intensive 8-week mentorship fellowship pairing emerging frontend developers in Zamfara with senior Nigerian engineers on real open-source projects.',
     requirements: [
       'Basic knowledge of HTML, CSS, and JavaScript or TypeScript',
       'Access to a laptop or community hub workstation 10 hrs/week',
@@ -695,10 +699,12 @@ export const OPPORTUNITIES: Opportunity[] = [
     title: 'Entry-Level Operations Data Assistant',
     organization: 'Zamfara Agro-Logistics Co-op',
     location: 'Talata Mafara / Hybrid',
-    type: 'Entry-Level Job',
+    type: 'Employment',
     category: 'Data Analysis',
     deadline: '2027-02-28',
     compensation: '₦120,000 / month',
+    eligibility: 'Graduates or learners with spreadsheet and SQL reporting proficiency.',
+    applicationUrl: 'mailto:careers@zamfaraagrocoop.ng',
     description:
       'Support weekly supply tracking, inventory reporting, and clean spreadsheet dashboards for regional grain and produce cooperatives.',
     requirements: [
@@ -719,6 +725,8 @@ export const OPPORTUNITIES: Opportunity[] = [
     category: 'Cybersecurity',
     deadline: '2027-03-10',
     compensation: '100% exam voucher + lab access',
+    eligibility: 'Youth aged 17–28 across Zamfara State pursuing defensive cybersecurity.',
+    applicationUrl: 'mailto:scholarships@saheldigitaltrust.org',
     description:
       'Merit- and need-based scholarship covering hands-on defensive security labs and industry entry certification vouchers for learners aged 17–28.',
     requirements: [
@@ -735,10 +743,12 @@ export const OPPORTUNITIES: Opportunity[] = [
     title: 'Brand & Social Media Design Apprentice',
     organization: 'Kaura Creative Studio',
     location: 'Kaura Namoda / Remote',
-    type: 'Internship',
+    type: 'Training Programme',
     category: 'Graphic Design',
     deadline: '2027-02-20',
     compensation: '₦50,000 / month stipend',
+    eligibility: 'Aspiring graphic designers in Kaura Namoda and surrounding communities.',
+    applicationUrl: 'mailto:studio@kauracreative.ng',
     description:
       'Work alongside senior brand designers producing clean social graphics, event identities, and packaging templates for local entrepreneurs.',
     requirements: [
@@ -754,10 +764,12 @@ export const OPPORTUNITIES: Opportunity[] = [
     title: 'Junior Digital Growth Associate',
     organization: 'Gusau Commerce Hub',
     location: 'Gusau, Zamfara',
-    type: 'Entry-Level Job',
+    type: 'Employment',
     category: 'Digital Marketing',
     deadline: '2027-03-05',
     compensation: '₦95,000 / month',
+    eligibility: 'Learners who completed Digital Marketing fundamentals and speak Hausa & English.',
+    applicationUrl: 'mailto:jobs@gusaucommerce.ng',
     description:
       'Help local merchants set up online product catalogs, write clear customer messaging, and track weekly inquiry metrics.',
     requirements: [

@@ -253,6 +253,7 @@ function sanitizeUser(user: StoredUser): UserProfile {
     phone: user.phone,
     lga: user.lga,
     bio: user.bio,
+    educationLevel: user.educationLevel,
     avatar: user.avatar,
     interests: user.interests,
     onboardingCompleted: user.onboardingCompleted,
@@ -309,11 +310,15 @@ async function hydrateSupabaseProfile(userId: string): Promise<UserProfile | nul
   const [profileRes, enrollmentsRes, progressRes, certsRes, savedRes, appliedRes] =
     await Promise.all([
       supabaseAdmin.from('profiles').select('*').eq('id', userId).maybeSingle(),
-      supabaseAdmin.from('enrollments').select('course_id').eq('user_id', userId),
-      supabaseAdmin.from('lesson_progress').select('course_id, lesson_id').eq('user_id', userId),
-      supabaseAdmin.from('certificates').select('*').eq('user_id', userId),
-      supabaseAdmin.from('saved_opportunities').select('opportunity_id').eq('user_id', userId),
-      supabaseAdmin.from('opportunity_applications').select('opportunity_id').eq('user_id', userId),
+      supabaseAdmin.from('enrollments').select('course_id').eq('learner_id', userId),
+      supabaseAdmin
+        .from('lesson_progress')
+        .select('course_id, module_id, completion_status')
+        .eq('learner_id', userId)
+        .eq('completion_status', 'completed'),
+      supabaseAdmin.from('certificates').select('*').eq('learner_id', userId),
+      supabaseAdmin.from('saved_opportunities').select('opportunity_id').eq('learner_id', userId),
+      supabaseAdmin.from('opportunity_applications').select('opportunity_id').eq('learner_id', userId),
     ]);
 
   if (!profileRes.data) return null;
@@ -322,17 +327,19 @@ async function hydrateSupabaseProfile(userId: string): Promise<UserProfile | nul
   for (const row of progressRes.data || []) {
     const cid = row.course_id as string;
     if (!completedLessonIds[cid]) completedLessonIds[cid] = [];
-    completedLessonIds[cid].push(row.lesson_id as string);
+    completedLessonIds[cid].push(row.module_id as string);
   }
 
   return {
     id: profile.id as string,
     fullName: profile.full_name as string,
     email: profile.email as string,
-    phone: (profile.phone as string | null) || undefined,
-    lga: (profile.lga as string | null) || 'Gusau',
+    phone: (profile.phone_number as string | null) || undefined,
+    lga: (profile.location as string | null) || 'Gusau',
     bio: (profile.bio as string | null) || '',
-    avatar: (profile.avatar_url as string | null) || 'preset:emerald',
+    educationLevel: (profile.education_level as string | null) || '',
+    avatar: (profile.profile_picture as string | null) || 'preset:emerald',
+    role: (profile.role as UserProfile['role']) || 'learner',
     interests: (profile.interests as SkillCategory[]) || ['UI/UX Design', 'Web Development'],
     onboardingCompleted: Boolean(profile.onboarding_completed),
     notificationPrefs: (profile.notification_prefs as NotificationPrefs) || {
@@ -348,7 +355,9 @@ async function hydrateSupabaseProfile(userId: string): Promise<UserProfile | nul
       courseTitle: c.course_title as string,
       category: c.category as SkillCategory,
       issuedAt: c.issued_at as string,
-      certificateCode: c.certificate_code as string,
+      certificateCode: c.certificate_number as string,
+      certificateUrl: (c.certificate_url as string | null) || undefined,
+      verificationStatus: (c.verification_status as 'verified' | 'revoked') || 'verified',
     })),
     savedOpportunityIds: (savedRes.data || []).map((s) => s.opportunity_id as string),
     appliedOpportunityIds: (appliedRes.data || []).map((a) => a.opportunity_id as string),
@@ -407,8 +416,12 @@ async function startServer() {
     if (supabaseAdmin) {
       try {
         const [coursesRes, oppsRes] = await Promise.all([
-          supabaseAdmin.from('courses').select('*, lessons(*)').order('popularity', { ascending: false }),
-          supabaseAdmin.from('opportunities').select('*').eq('is_active', true).order('deadline'),
+          supabaseAdmin
+            .from('courses')
+            .select('*, course_modules(*)')
+            .eq('published_status', 'published')
+            .order('popularity', { ascending: false }),
+          supabaseAdmin.from('opportunities').select('*').eq('status', 'active').order('deadline'),
         ]);
         if (!coursesRes.error && coursesRes.data?.length && !oppsRes.error && oppsRes.data?.length) {
           res.json({
@@ -417,27 +430,27 @@ async function startServer() {
               id: c.id,
               title: c.title,
               category: c.category,
-              level: c.level,
+              level: c.difficulty_level,
               duration: c.duration,
               instructor: c.instructor,
               description: c.description,
               objectives: c.objectives,
-              imageUrl: c.image_url || undefined,
+              imageUrl: c.thumbnail_url || undefined,
               certificationEnabled: c.certification_enabled,
               certificationRule: c.certification_rule,
               popularity: c.popularity,
-              lessons: [...(c.lessons || [])]
-                .sort((a, b) => a.sort_order - b.sort_order)
-                .map((l) => ({
-                  id: l.id,
-                  title: l.title,
-                  durationMinutes: l.duration_minutes,
-                  type: l.type,
-                  summary: l.summary,
-                  content: l.content,
-                  keyTakeaways: l.key_takeaways,
-                  videoHighlights: l.video_highlights || undefined,
-                  quizQuestion: l.quiz_question || undefined,
+              lessons: [...(c.course_modules || [])]
+                .sort((a, b) => a.module_order - b.module_order)
+                .map((m) => ({
+                  id: m.id,
+                  title: m.title,
+                  durationMinutes: m.duration_minutes,
+                  type: m.module_type,
+                  summary: m.description,
+                  content: m.content,
+                  keyTakeaways: m.key_takeaways,
+                  videoHighlights: m.video_highlights || undefined,
+                  quizQuestion: m.quiz_question || undefined,
                 })),
             })),
             opportunities: oppsRes.data.map((o) => ({
@@ -445,10 +458,12 @@ async function startServer() {
               title: o.title,
               organization: o.organization,
               location: o.location,
-              type: o.type,
+              type: o.opportunity_type,
               category: o.category,
               deadline: o.deadline,
               compensation: o.compensation || undefined,
+              eligibility: o.eligibility || undefined,
+              applicationUrl: o.application_url || undefined,
               description: o.description,
               requirements: o.requirements,
               applicationInstructions: o.application_instructions,
@@ -470,10 +485,21 @@ async function startServer() {
   });
 
   // Server-side Gemini AI Study Helper (API key stays strictly on server)
+  const aiRateWindow = new Map<string, number[]>();
   app.post('/api/ai/study-helper', requireAuth, async (req: AuthRequest, res) => {
     const apiKey = process.env.GEMINI_API_KEY || '';
     if (!apiKey) {
       res.status(503).json({ error: 'Gemini AI API key is not configured on the server.' });
+      return;
+    }
+
+    const callerId = req.supabaseUserId || req.authUser!.id;
+    const now = Date.now();
+    const recent = (aiRateWindow.get(callerId) || []).filter((ts) => ts >= now - 3600_000);
+    if (recent.length >= 20) {
+      res.status(429).json({
+        error: 'Hourly study helper limit reached. Please wait a few minutes before asking again.',
+      });
       return;
     }
 
@@ -505,7 +531,31 @@ async function startServer() {
         },
       });
 
-      res.json({ answer: (response.text || '').trim() });
+      const answer = (response.text || '').trim();
+      recent.push(now);
+      aiRateWindow.set(callerId, recent);
+
+      let conversationId: string | undefined;
+      if (supabaseAdmin && req.supabaseUserId && answer) {
+        const title = courseTitle ? `${courseTitle} Study Help` : 'Digital Skills Study Session';
+        const { data: newConv } = await supabaseAdmin
+          .from('ai_conversations')
+          .insert({
+            user_id: req.supabaseUserId,
+            conversation_title: title.slice(0, 120),
+          })
+          .select('id')
+          .single();
+        if (newConv?.id) {
+          conversationId = newConv.id as string;
+          await supabaseAdmin.from('ai_messages').insert([
+            { conversation_id: conversationId, role: 'user', message_content: question },
+            { conversation_id: conversationId, role: 'assistant', message_content: answer },
+          ]);
+        }
+      }
+
+      res.json({ answer, conversationId });
     } catch (err) {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Unable to generate AI study guidance.',
@@ -548,7 +598,7 @@ async function startServer() {
         email,
         password,
         email_confirm: true,
-        user_metadata: { full_name: fullName, phone: phone || null, lga: 'Gusau' },
+        user_metadata: { full_name: fullName, phone_number: phone || null, location: 'Gusau' },
       });
       if (createErr || !created.user) {
         res.status(400).json({ error: createErr?.message || 'Unable to register account.' });
@@ -583,6 +633,7 @@ async function startServer() {
       phone,
       lga: 'Gusau',
       bio: '',
+      educationLevel: '',
       avatar: 'preset:emerald',
       interests: ['UI/UX Design', 'Web Development'],
       onboardingCompleted: false,
@@ -625,7 +676,7 @@ async function startServer() {
         const { data: prof } = await supabaseAdmin
           .from('profiles')
           .select('email')
-          .eq('phone', cleanedPhone)
+          .eq('phone_number', cleanedPhone)
           .maybeSingle();
         if (!prof?.email) {
           res.status(401).json({ error: 'Invalid credentials. Check your email/phone and password.' });
@@ -667,7 +718,7 @@ async function startServer() {
     const demoEmail = 'kaminu0420@gmail.com';
 
     if (supabaseAdmin && supabasePublic) {
-      let { data: existing } = await supabaseAdmin
+      const { data: existing } = await supabaseAdmin
         .from('profiles')
         .select('id')
         .eq('email', demoEmail)
@@ -677,7 +728,11 @@ async function startServer() {
         const { data: created, error: createErr } = await supabaseAdmin.auth.admin.createUser({
           email: demoEmail,
           email_confirm: true,
-          user_metadata: { full_name: 'Khadija Aminu', phone: '+2349066740420', lga: 'Gusau' },
+          user_metadata: {
+            full_name: 'Khadija Aminu',
+            phone_number: '+2349066740420',
+            location: 'Gusau',
+          },
         });
         if (createErr || !created.user) {
           res.status(500).json({ error: createErr?.message || 'Unable to provision demo user.' });
@@ -688,18 +743,19 @@ async function startServer() {
           .from('profiles')
           .update({
             bio: 'Computer science student exploring mobile interface design and frontend web engineering.',
+            education_level: 'Undergraduate',
             interests: ['UI/UX Design', 'Web Development', 'Cybersecurity'],
             onboarding_completed: true,
           })
           .eq('id', userId);
         await supabaseAdmin.from('enrollments').upsert([
-          { user_id: userId, course_id: 'uiux-foundations' },
-          { user_id: userId, course_id: 'webdev-html-css-ts' },
+          { learner_id: userId, course_id: 'uiux-foundations', enrollment_status: 'active' },
+          { learner_id: userId, course_id: 'webdev-html-css-ts', enrollment_status: 'active' },
         ]);
         await supabaseAdmin.from('lesson_progress').upsert([
-          { user_id: userId, course_id: 'uiux-foundations', lesson_id: 'uiux-1' },
-          { user_id: userId, course_id: 'uiux-foundations', lesson_id: 'uiux-2' },
-          { user_id: userId, course_id: 'webdev-html-css-ts', lesson_id: 'web-1' },
+          { learner_id: userId, course_id: 'uiux-foundations', module_id: 'uiux-1', completion_status: 'completed' },
+          { learner_id: userId, course_id: 'uiux-foundations', module_id: 'uiux-2', completion_status: 'completed' },
+          { learner_id: userId, course_id: 'webdev-html-css-ts', module_id: 'web-1', completion_status: 'completed' },
         ]);
       }
 
@@ -883,15 +939,18 @@ async function startServer() {
       const updates: Record<string, unknown> = {};
       if (typeof body.fullName === 'string') updates.full_name = body.fullName.trim();
       if (typeof body.email === 'string') updates.email = body.email.trim().toLowerCase();
-      if (body.phone !== undefined) updates.phone = normalizePhone(body.phone) || null;
-      if (typeof body.lga === 'string') updates.lga = body.lga.trim().slice(0, 50);
+      if (body.phone !== undefined) updates.phone_number = normalizePhone(body.phone) || null;
+      if (typeof body.lga === 'string') updates.location = body.lga.trim().slice(0, 50);
       if (typeof body.bio === 'string') updates.bio = body.bio.trim().slice(0, 300);
+      if (typeof body.educationLevel === 'string') {
+        updates.education_level = body.educationLevel.trim().slice(0, 80);
+      }
       if (typeof body.avatar === 'string') {
         if (!isSafeAvatar(body.avatar)) {
           res.status(400).json({ error: 'Invalid avatar format.' });
           return;
         }
-        updates.avatar_url = body.avatar;
+        updates.profile_picture = body.avatar;
       }
       if (Array.isArray(body.interests)) {
         updates.interests = body.interests.filter(
@@ -959,6 +1018,9 @@ async function startServer() {
     if (typeof body.bio === 'string') {
       user.bio = body.bio.trim().slice(0, 300);
     }
+    if (typeof body.educationLevel === 'string') {
+      user.educationLevel = body.educationLevel.trim().slice(0, 80);
+    }
     if (typeof body.avatar === 'string') {
       if (!isSafeAvatar(body.avatar)) {
         res.status(400).json({ error: 'Avatar image must be PNG/JPEG/WEBP under 300KB.' });
@@ -1007,8 +1069,8 @@ async function startServer() {
       await supabaseAdmin
         .from('enrollments')
         .upsert(
-          { user_id: req.supabaseUserId, course_id: course.id },
-          { onConflict: 'user_id,course_id' }
+          { learner_id: req.supabaseUserId, course_id: course.id, enrollment_status: 'active' },
+          { onConflict: 'learner_id,course_id' }
         );
       const user = await hydrateSupabaseProfile(req.supabaseUserId);
       res.json({ user });
@@ -1047,62 +1109,86 @@ async function startServer() {
       await supabaseAdmin
         .from('enrollments')
         .upsert(
-          { user_id: req.supabaseUserId, course_id: course.id },
-          { onConflict: 'user_id,course_id' }
+          { learner_id: req.supabaseUserId, course_id: course.id, enrollment_status: 'active' },
+          { onConflict: 'learner_id,course_id' }
         );
       if (completedFlag) {
         await supabaseAdmin
           .from('lesson_progress')
           .upsert(
-            { user_id: req.supabaseUserId, course_id: course.id, lesson_id: lesson.id },
-            { onConflict: 'user_id,course_id,lesson_id' }
+            {
+              learner_id: req.supabaseUserId,
+              course_id: course.id,
+              module_id: lesson.id,
+              completion_status: 'completed',
+            },
+            { onConflict: 'learner_id,course_id,module_id' }
           );
       } else {
         await supabaseAdmin
           .from('lesson_progress')
           .delete()
-          .eq('user_id', req.supabaseUserId)
+          .eq('learner_id', req.supabaseUserId)
           .eq('course_id', course.id)
-          .eq('lesson_id', lesson.id);
+          .eq('module_id', lesson.id);
       }
 
       let newlyIssuedCertificate = null;
       const { data: progressRows } = await supabaseAdmin
         .from('lesson_progress')
-        .select('lesson_id')
-        .eq('user_id', req.supabaseUserId)
+        .select('module_id')
+        .eq('learner_id', req.supabaseUserId)
+        .eq('course_id', course.id)
+        .eq('completion_status', 'completed');
+      const completedSet = new Set((progressRows || []).map((r) => r.module_id as string));
+      const allCompleted = course.lessons.every((l) => completedSet.has(l.id));
+      await supabaseAdmin
+        .from('enrollments')
+        .update({
+          enrollment_status: allCompleted ? 'completed' : 'active',
+          completed_at: allCompleted ? new Date().toISOString() : null,
+        })
+        .eq('learner_id', req.supabaseUserId)
         .eq('course_id', course.id);
-      const completedSet = new Set((progressRows || []).map((r) => r.lesson_id as string));
-      if (completedFlag && course.certificationEnabled && course.lessons.every((l) => completedSet.has(l.id))) {
+
+      if (completedFlag && course.certificationEnabled && allCompleted) {
         const { data: existingCert } = await supabaseAdmin
           .from('certificates')
           .select('*')
-          .eq('user_id', req.supabaseUserId)
+          .eq('learner_id', req.supabaseUserId)
           .eq('course_id', course.id)
           .maybeSingle();
         if (!existingCert) {
-          const certCode = `ZSH-${course.id.slice(0, 4).toUpperCase()}-${crypto
+          const certNumber = `ZSH-${course.id.slice(0, 4).toUpperCase()}-${crypto
             .randomBytes(3)
             .toString('hex')
             .toUpperCase()}`;
           const { data: insertedCert } = await supabaseAdmin
             .from('certificates')
             .insert({
-              user_id: req.supabaseUserId,
+              learner_id: req.supabaseUserId,
               course_id: course.id,
               course_title: course.title,
               category: course.category,
-              certificate_code: certCode,
+              certificate_number: certNumber,
+              verification_status: 'verified',
             })
             .select('*')
             .single();
           if (insertedCert) {
+            await supabaseAdmin.from('notifications').insert({
+              user_id: req.supabaseUserId,
+              title: `Certificate Earned: ${course.title}`,
+              message: `Congratulations! Your verified certificate (${insertedCert.certificate_number}) is ready in My Learning.`,
+              notification_type: 'certificate',
+              target_tab: 'learning',
+            });
             newlyIssuedCertificate = {
               courseId: insertedCert.course_id,
               courseTitle: insertedCert.course_title,
               category: insertedCert.category,
               issuedAt: insertedCert.issued_at,
-              certificateCode: insertedCert.certificate_code,
+              certificateCode: insertedCert.certificate_number,
             };
           }
         }
@@ -1166,7 +1252,7 @@ async function startServer() {
       const { data: existing } = await supabaseAdmin
         .from('saved_opportunities')
         .select('id')
-        .eq('user_id', req.supabaseUserId)
+        .eq('learner_id', req.supabaseUserId)
         .eq('opportunity_id', opp.id)
         .maybeSingle();
       if (existing) {
@@ -1174,7 +1260,7 @@ async function startServer() {
       } else {
         await supabaseAdmin
           .from('saved_opportunities')
-          .insert({ user_id: req.supabaseUserId, opportunity_id: opp.id });
+          .insert({ learner_id: req.supabaseUserId, opportunity_id: opp.id });
       }
       const user = await hydrateSupabaseProfile(req.supabaseUserId);
       res.json({ user });
@@ -1205,8 +1291,8 @@ async function startServer() {
       await supabaseAdmin
         .from('opportunity_applications')
         .upsert(
-          { user_id: req.supabaseUserId, opportunity_id: opp.id },
-          { onConflict: 'user_id,opportunity_id' }
+          { learner_id: req.supabaseUserId, opportunity_id: opp.id, status: 'submitted' },
+          { onConflict: 'learner_id,opportunity_id' }
         );
       const user = await hydrateSupabaseProfile(req.supabaseUserId);
       res.json({ user });
@@ -1297,7 +1383,7 @@ async function startServer() {
     if (supabaseAdmin && req.supabaseUserId) {
       const { data: prof } = await supabaseAdmin
         .from('profiles')
-        .select('full_name, lga')
+        .select('full_name, location')
         .eq('id', req.supabaseUserId)
         .single();
       const { data: created, error } = await supabaseAdmin
@@ -1305,7 +1391,7 @@ async function startServer() {
         .insert({
           author_id: req.supabaseUserId,
           author_name: prof?.full_name || 'Learner',
-          author_role: `Learner · ${prof?.lga || 'Zamfara'}`,
+          author_role: `Learner · ${prof?.location || 'Zamfara'}`,
           category,
           title,
           body: postBody,
@@ -1433,14 +1519,14 @@ async function startServer() {
       const uid = req.supabaseUserId;
       const { data: prof } = await supabaseAdmin
         .from('profiles')
-        .select('full_name, lga')
+        .select('full_name, location')
         .eq('id', uid)
         .single();
       await supabaseAdmin.from('community_replies').insert({
         post_id: postId,
         author_id: uid,
         author_name: prof?.full_name || 'Learner',
-        author_role: `Learner · ${prof?.lga || 'Zamfara'}`,
+        author_role: `Learner · ${prof?.location || 'Zamfara'}`,
         body: text,
       });
       const { data: p } = await supabaseAdmin
@@ -1579,23 +1665,20 @@ async function startServer() {
   // Notifications: List & Mark Read
   app.get('/api/notifications', requireAuth, async (req: AuthRequest, res) => {
     if (supabaseAdmin && req.supabaseUserId) {
-      const [notifsRes, readsRes] = await Promise.all([
-        supabaseAdmin.from('notifications').select('*').order('created_at', { ascending: false }),
-        supabaseAdmin
-          .from('notification_reads')
-          .select('notification_id')
-          .eq('user_id', req.supabaseUserId),
-      ]);
-      const readSet = new Set((readsRes.data || []).map((r) => r.notification_id as string));
+      const { data } = await supabaseAdmin
+        .from('notifications')
+        .select('*')
+        .eq('user_id', req.supabaseUserId)
+        .order('created_at', { ascending: false });
       res.json({
-        notifications: (notifsRes.data || []).map((n) => ({
+        notifications: (data || []).map((n) => ({
           id: n.id,
           title: n.title,
           message: n.message,
-          type: n.type,
+          type: n.notification_type,
           createdAt: n.created_at,
           targetTab: n.target_tab || undefined,
-          read: readSet.has(n.id as string),
+          read: Boolean(n.is_read),
         })),
       });
       return;
@@ -1614,20 +1697,17 @@ async function startServer() {
     const targetId = typeof req.body?.id === 'string' ? req.body.id : null;
 
     if (supabaseAdmin && req.supabaseUserId) {
-      let ids: string[] = [];
+      let query = supabaseAdmin
+        .from('notifications')
+        .update({ is_read: true })
+        .eq('user_id', req.supabaseUserId);
       if (targetId) {
-        ids = [targetId];
+        query = query.eq('id', targetId);
       } else {
-        const { data } = await supabaseAdmin.from('notifications').select('id');
-        ids = (data || []).map((n) => n.id as string);
+        query = query.eq('is_read', false);
       }
-      if (ids.length) {
-        await supabaseAdmin.from('notification_reads').upsert(
-          ids.map((nid) => ({ user_id: req.supabaseUserId!, notification_id: nid })),
-          { onConflict: 'user_id,notification_id' }
-        );
-      }
-      res.json({ readNotificationIds: ids });
+      const { data } = await query.select('id');
+      res.json({ readNotificationIds: (data || []).map((n) => n.id as string) });
       return;
     }
 
