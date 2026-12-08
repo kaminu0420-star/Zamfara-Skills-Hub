@@ -213,7 +213,14 @@ export function AvatarBadge({
     .map((p) => p[0]?.toUpperCase())
     .join('');
 
-  if (avatar && avatar.startsWith('data:image/') && !imgErr) {
+  const isImageUrl =
+    Boolean(avatar) &&
+    !imgErr &&
+    (avatar!.startsWith('data:image/') ||
+      avatar!.startsWith('https://') ||
+      avatar!.startsWith('http://'));
+
+  if (isImageUrl) {
     return (
       <img
         src={avatar}

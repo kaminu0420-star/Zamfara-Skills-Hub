@@ -11,6 +11,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { api } from '../lib/api.ts';
+import { isSupabaseConfigured } from '../lib/supabase.ts';
 import type { SkillCategory, UserProfile } from '../types.ts';
 import { SKILL_CATEGORIES, ZAMFARA_LGAS } from '../data/catalog.ts';
 import { HubLogo } from './BrandMark.tsx';
@@ -108,7 +109,9 @@ export function AuthScreen({
       const res = await api.forgotPassword(identifier);
       setInfoMessage(res.message);
       setResetCodePreview(res.resetCodePreview || null);
-      setResetStep('verify');
+      if (res.resetCodePreview || !isSupabaseConfigured) {
+        setResetStep('verify');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start password reset.');
     } finally {

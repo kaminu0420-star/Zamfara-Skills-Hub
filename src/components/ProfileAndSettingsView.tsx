@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { SKILL_CATEGORIES, ZAMFARA_LGAS } from '../data/catalog.ts';
 import { api } from '../lib/api.ts';
+import { uploadLearnerAvatar } from '../lib/storage.ts';
 import type { Course, NotificationPrefs, SkillCategory, UserProfile } from '../types.ts';
 import { AvatarBadge } from './BrandMark.tsx';
 
@@ -54,26 +55,25 @@ export function ProfileAndSettingsView({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   const completedCourses = courses.filter(
     (c) => (user.completedLessonIds[c.id]?.length ?? 0) === c.lessons.length
   );
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 280_000) {
-      setErrorMsg('Please choose an image smaller than 280KB.');
-      return;
+    setUploadingAvatar(true);
+    setErrorMsg(null);
+    try {
+      const nextUrl = await uploadLearnerAvatar(user.id, file);
+      setAvatar(nextUrl);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not upload photo.');
+    } finally {
+      setUploadingAvatar(false);
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setAvatar(reader.result);
-        setErrorMsg(null);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -360,10 +360,11 @@ export function ProfileAndSettingsView({
               </div>
               <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50">
                 <Upload className="h-3.5 w-3.5" />
-                <span>Upload Photo</span>
+                <span>{uploadingAvatar ? 'Uploading...' : 'Upload Photo'}</span>
                 <input
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
+                  disabled={uploadingAvatar}
                   onChange={handleAvatarUpload}
                   className="sr-only"
                 />

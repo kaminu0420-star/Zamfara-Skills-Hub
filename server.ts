@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
+import dotenv from 'dotenv';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
+import { GoogleGenAI } from '@google/genai';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createServer as createViteServer } from 'vite';
 import { COURSES, OPPORTUNITIES, SKILL_CATEGORIES } from './src/data/catalog.ts';
 import type {
@@ -12,6 +14,8 @@ import type {
   SkillCategory,
   UserProfile,
 } from './src/types.ts';
+
+dotenv.config();
 
 interface StoredUser extends UserProfile {
   passwordHash: string;
@@ -53,15 +57,35 @@ interface StoreData {
 
 interface AuthRequest extends Request {
   authUser?: StoredUser;
+  supabaseUserId?: string;
 }
 
 const PORT = 3000;
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-const STORE_PATH = path.resolve(DATA_DIR, 'hub-store.json');
 const RESET_CODES = new Map<string, { code: string; expiresAt: number }>();
-
 const VALID_CATEGORIES = new Set<string>(SKILL_CATEGORIES.map((c) => c.name));
+
+const SUPABASE_URL = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+const SUPABASE_ANON_KEY = (
+  process.env.SUPABASE_ANON_KEY ||
+  process.env.VITE_SUPABASE_ANON_KEY ||
+  ''
+).trim();
+
+const supabaseAdmin: SupabaseClient | null =
+  SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
+    ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      })
+    : null;
+
+const supabasePublic: SupabaseClient | null =
+  SUPABASE_URL && SUPABASE_ANON_KEY
+    ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      })
+    : null;
 
 function createInitialStore(): StoreData {
   return {
@@ -163,36 +187,9 @@ function createInitialStore(): StoreData {
   };
 }
 
-function loadStore(): StoreData {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    if (!fs.existsSync(STORE_PATH)) {
-      const initial = createInitialStore();
-      fs.writeFileSync(STORE_PATH, JSON.stringify(initial, null, 2), 'utf8');
-      return initial;
-    }
-    const raw = fs.readFileSync(STORE_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as StoreData;
-    return {
-      users: Array.isArray(parsed.users) ? parsed.users : [],
-      posts: Array.isArray(parsed.posts) ? parsed.posts : createInitialStore().posts,
-      notifications: Array.isArray(parsed.notifications)
-        ? parsed.notifications
-        : createInitialStore().notifications,
-    };
-  } catch {
-    return createInitialStore();
-  }
-}
-
-function saveStore(store: StoreData): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), 'utf8');
-}
+// Ephemeral in-memory fallback used only when Supabase env vars are absent in preview mode.
+// Persistent production storage uses Supabase PostgreSQL (no JSON-file persistence).
+const MEMORY_STORE: StoreData = createInitialStore();
 
 function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -300,23 +297,90 @@ function isValidEmail(email: string): boolean {
 function isSafeAvatar(avatar?: string): boolean {
   if (!avatar) return true;
   if (avatar.startsWith('preset:')) return avatar.length < 40;
+  if (avatar.startsWith('https://') || avatar.startsWith('http://')) {
+    return avatar.length < 2048;
+  }
   return /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(avatar) && avatar.length < 400_000;
 }
 
-function requireAuth(req: AuthRequest, res: Response, next: NextFunction): void {
+async function hydrateSupabaseProfile(userId: string): Promise<UserProfile | null> {
+  if (!supabaseAdmin) return null;
+
+  const [profileRes, enrollmentsRes, progressRes, certsRes, savedRes, appliedRes] =
+    await Promise.all([
+      supabaseAdmin.from('profiles').select('*').eq('id', userId).maybeSingle(),
+      supabaseAdmin.from('enrollments').select('course_id').eq('user_id', userId),
+      supabaseAdmin.from('lesson_progress').select('course_id, lesson_id').eq('user_id', userId),
+      supabaseAdmin.from('certificates').select('*').eq('user_id', userId),
+      supabaseAdmin.from('saved_opportunities').select('opportunity_id').eq('user_id', userId),
+      supabaseAdmin.from('opportunity_applications').select('opportunity_id').eq('user_id', userId),
+    ]);
+
+  if (!profileRes.data) return null;
+  const profile = profileRes.data;
+  const completedLessonIds: Record<string, string[]> = {};
+  for (const row of progressRes.data || []) {
+    const cid = row.course_id as string;
+    if (!completedLessonIds[cid]) completedLessonIds[cid] = [];
+    completedLessonIds[cid].push(row.lesson_id as string);
+  }
+
+  return {
+    id: profile.id as string,
+    fullName: profile.full_name as string,
+    email: profile.email as string,
+    phone: (profile.phone as string | null) || undefined,
+    lga: (profile.lga as string | null) || 'Gusau',
+    bio: (profile.bio as string | null) || '',
+    avatar: (profile.avatar_url as string | null) || 'preset:emerald',
+    interests: (profile.interests as SkillCategory[]) || ['UI/UX Design', 'Web Development'],
+    onboardingCompleted: Boolean(profile.onboarding_completed),
+    notificationPrefs: (profile.notification_prefs as NotificationPrefs) || {
+      newCourses: true,
+      learningReminders: true,
+      opportunities: true,
+      communityUpdates: true,
+    },
+    enrolledCourseIds: (enrollmentsRes.data || []).map((e) => e.course_id as string),
+    completedLessonIds,
+    certificates: (certsRes.data || []).map((c) => ({
+      courseId: c.course_id as string,
+      courseTitle: c.course_title as string,
+      category: c.category as SkillCategory,
+      issuedAt: c.issued_at as string,
+      certificateCode: c.certificate_code as string,
+    })),
+    savedOpportunityIds: (savedRes.data || []).map((s) => s.opportunity_id as string),
+    appliedOpportunityIds: (appliedRes.data || []).map((a) => a.opportunity_id as string),
+    createdAt: profile.created_at as string,
+  };
+}
+
+async function requireAuth(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Authentication required' });
     return;
   }
   const token = header.slice('Bearer '.length).trim();
+
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin.auth.getUser(token);
+    if (error || !data.user) {
+      res.status(401).json({ error: 'Session expired. Please sign in again.' });
+      return;
+    }
+    req.supabaseUserId = data.user.id;
+    next();
+    return;
+  }
+
   const userId = verifyToken(token);
   if (!userId) {
     res.status(401).json({ error: 'Session expired. Please sign in again.' });
     return;
   }
-  const store = loadStore();
-  const user = store.users.find((u) => u.id === userId);
+  const user = MEMORY_STORE.users.find((u) => u.id === userId);
   if (!user) {
     res.status(401).json({ error: 'Account not found. Please sign in again.' });
     return;
@@ -329,8 +393,75 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '512kb' }));
 
-  // Public catalog endpoints
-  app.get('/api/catalog', (_req, res) => {
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      persistence: supabaseAdmin ? 'supabase-postgres' : 'memory-preview',
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Public catalog endpoints (reads Supabase PostgreSQL when configured, falls back to bundled catalog)
+  app.get('/api/catalog', async (_req, res) => {
+    if (supabaseAdmin) {
+      try {
+        const [coursesRes, oppsRes] = await Promise.all([
+          supabaseAdmin.from('courses').select('*, lessons(*)').order('popularity', { ascending: false }),
+          supabaseAdmin.from('opportunities').select('*').eq('is_active', true).order('deadline'),
+        ]);
+        if (!coursesRes.error && coursesRes.data?.length && !oppsRes.error && oppsRes.data?.length) {
+          res.json({
+            categories: SKILL_CATEGORIES,
+            courses: coursesRes.data.map((c) => ({
+              id: c.id,
+              title: c.title,
+              category: c.category,
+              level: c.level,
+              duration: c.duration,
+              instructor: c.instructor,
+              description: c.description,
+              objectives: c.objectives,
+              imageUrl: c.image_url || undefined,
+              certificationEnabled: c.certification_enabled,
+              certificationRule: c.certification_rule,
+              popularity: c.popularity,
+              lessons: [...(c.lessons || [])]
+                .sort((a, b) => a.sort_order - b.sort_order)
+                .map((l) => ({
+                  id: l.id,
+                  title: l.title,
+                  durationMinutes: l.duration_minutes,
+                  type: l.type,
+                  summary: l.summary,
+                  content: l.content,
+                  keyTakeaways: l.key_takeaways,
+                  videoHighlights: l.video_highlights || undefined,
+                  quizQuestion: l.quiz_question || undefined,
+                })),
+            })),
+            opportunities: oppsRes.data.map((o) => ({
+              id: o.id,
+              title: o.title,
+              organization: o.organization,
+              location: o.location,
+              type: o.type,
+              category: o.category,
+              deadline: o.deadline,
+              compensation: o.compensation || undefined,
+              description: o.description,
+              requirements: o.requirements,
+              applicationInstructions: o.application_instructions,
+              applyContact: o.apply_contact,
+            })),
+          });
+          return;
+        }
+      } catch {
+        // Fall through to bundled catalog
+      }
+    }
+
     res.json({
       categories: SKILL_CATEGORIES,
       courses: COURSES,
@@ -338,8 +469,52 @@ async function startServer() {
     });
   });
 
+  // Server-side Gemini AI Study Helper (API key stays strictly on server)
+  app.post('/api/ai/study-helper', requireAuth, async (req: AuthRequest, res) => {
+    const apiKey = process.env.GEMINI_API_KEY || '';
+    if (!apiKey) {
+      res.status(503).json({ error: 'Gemini AI API key is not configured on the server.' });
+      return;
+    }
+
+    const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+    const courseTitle = typeof req.body?.courseTitle === 'string' ? req.body.courseTitle.trim() : '';
+    const lessonTitle = typeof req.body?.lessonTitle === 'string' ? req.body.lessonTitle.trim() : '';
+
+    if (question.length < 3 || question.length > 600) {
+      res.status(400).json({ error: 'Question must be 3–600 characters.' });
+      return;
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: { 'User-Agent': 'aistudio-build' },
+        },
+      });
+      const contextLine = [courseTitle, lessonTitle].filter(Boolean).join(' — ');
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: contextLine
+          ? `Course context: ${contextLine}\nLearner question: ${question}`
+          : question,
+        config: {
+          systemInstruction:
+            'You are a concise, encouraging digital skills tutor for youth in Zamfara State, Nigeria. Keep answers practical, beginner-friendly, and under 180 words.',
+        },
+      });
+
+      res.json({ answer: (response.text || '').trim() });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to generate AI study guidance.',
+      });
+    }
+  });
+
   // Auth: Register
-  app.post('/api/auth/register', (req, res) => {
+  app.post('/api/auth/register', async (req, res) => {
     const body = req.body ?? {};
     const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -368,12 +543,35 @@ async function startServer() {
       return;
     }
 
-    const store = loadStore();
-    if (store.users.some((u) => u.email === email)) {
+    if (supabaseAdmin && supabasePublic) {
+      const { data: created, error: createErr } = await supabaseAdmin.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: { full_name: fullName, phone: phone || null, lga: 'Gusau' },
+      });
+      if (createErr || !created.user) {
+        res.status(400).json({ error: createErr?.message || 'Unable to register account.' });
+        return;
+      }
+      const { data: signed, error: signErr } = await supabasePublic.auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (signErr || !signed.session) {
+        res.status(500).json({ error: signErr?.message || 'Account created, sign in failed.' });
+        return;
+      }
+      const profile = await hydrateSupabaseProfile(created.user.id);
+      res.status(201).json({ token: signed.session.access_token, user: profile });
+      return;
+    }
+
+    if (MEMORY_STORE.users.some((u) => u.email === email)) {
       res.status(409).json({ error: 'An account with this email already exists.' });
       return;
     }
-    if (phone && store.users.some((u) => u.phone === phone)) {
+    if (phone && MEMORY_STORE.users.some((u) => u.phone === phone)) {
       res.status(409).json({ error: 'An account with this phone number already exists.' });
       return;
     }
@@ -404,15 +602,13 @@ async function startServer() {
       createdAt: new Date().toISOString(),
     };
 
-    store.users.push(newUser);
-    saveStore(store);
-
+    MEMORY_STORE.users.push(newUser);
     const token = signToken(newUser.id);
     res.status(201).json({ token, user: sanitizeUser(newUser) });
   });
 
   // Auth: Login with Email or Phone
-  app.post('/api/auth/login', (req, res) => {
+  app.post('/api/auth/login', async (req, res) => {
     const body = req.body ?? {};
     const identifierRaw = typeof body.identifier === 'string' ? body.identifier.trim() : '';
     const password = typeof body.password === 'string' ? body.password : '';
@@ -422,11 +618,38 @@ async function startServer() {
       return;
     }
 
+    if (supabaseAdmin && supabasePublic) {
+      let targetEmail = identifierRaw.toLowerCase();
+      if (!targetEmail.includes('@')) {
+        const cleanedPhone = normalizePhone(identifierRaw);
+        const { data: prof } = await supabaseAdmin
+          .from('profiles')
+          .select('email')
+          .eq('phone', cleanedPhone)
+          .maybeSingle();
+        if (!prof?.email) {
+          res.status(401).json({ error: 'Invalid credentials. Check your email/phone and password.' });
+          return;
+        }
+        targetEmail = (prof.email as string).toLowerCase();
+      }
+
+      const { data: signed, error: signErr } = await supabasePublic.auth.signInWithPassword({
+        email: targetEmail,
+        password,
+      });
+      if (signErr || !signed.session || !signed.user) {
+        res.status(401).json({ error: 'Invalid credentials. Check your email/phone and password.' });
+        return;
+      }
+      const profile = await hydrateSupabaseProfile(signed.user.id);
+      res.json({ token: signed.session.access_token, user: profile });
+      return;
+    }
+
     const identifierLower = identifierRaw.toLowerCase();
     const normalizedPhone = normalizePhone(identifierRaw);
-
-    const store = loadStore();
-    const user = store.users.find(
+    const user = MEMORY_STORE.users.find(
       (u) => u.email === identifierLower || (normalizedPhone && u.phone === normalizedPhone)
     );
 
@@ -439,11 +662,70 @@ async function startServer() {
     res.json({ token, user: sanitizeUser(user) });
   });
 
-  // Auth: One-tap Demo Learner Session (no hardcoded client credentials)
-  app.post('/api/auth/demo', (_req, res) => {
-    const store = loadStore();
+  // Auth: One-tap Demo Learner Session
+  app.post('/api/auth/demo', async (_req, res) => {
     const demoEmail = 'kaminu0420@gmail.com';
-    let demoUser = store.users.find(
+
+    if (supabaseAdmin && supabasePublic) {
+      let { data: existing } = await supabaseAdmin
+        .from('profiles')
+        .select('id')
+        .eq('email', demoEmail)
+        .maybeSingle();
+      let userId = existing?.id as string | undefined;
+      if (!userId) {
+        const { data: created, error: createErr } = await supabaseAdmin.auth.admin.createUser({
+          email: demoEmail,
+          email_confirm: true,
+          user_metadata: { full_name: 'Khadija Aminu', phone: '+2349066740420', lga: 'Gusau' },
+        });
+        if (createErr || !created.user) {
+          res.status(500).json({ error: createErr?.message || 'Unable to provision demo user.' });
+          return;
+        }
+        userId = created.user.id;
+        await supabaseAdmin
+          .from('profiles')
+          .update({
+            bio: 'Computer science student exploring mobile interface design and frontend web engineering.',
+            interests: ['UI/UX Design', 'Web Development', 'Cybersecurity'],
+            onboarding_completed: true,
+          })
+          .eq('id', userId);
+        await supabaseAdmin.from('enrollments').upsert([
+          { user_id: userId, course_id: 'uiux-foundations' },
+          { user_id: userId, course_id: 'webdev-html-css-ts' },
+        ]);
+        await supabaseAdmin.from('lesson_progress').upsert([
+          { user_id: userId, course_id: 'uiux-foundations', lesson_id: 'uiux-1' },
+          { user_id: userId, course_id: 'uiux-foundations', lesson_id: 'uiux-2' },
+          { user_id: userId, course_id: 'webdev-html-css-ts', lesson_id: 'web-1' },
+        ]);
+      }
+
+      const { data: linkData, error: linkErr } = await supabaseAdmin.auth.admin.generateLink({
+        type: 'magiclink',
+        email: demoEmail,
+      });
+      const hashedToken = linkData?.properties?.hashed_token;
+      if (linkErr || !hashedToken) {
+        res.status(500).json({ error: 'Unable to initiate demo session.' });
+        return;
+      }
+      const { data: verified, error: verifyErr } = await supabasePublic.auth.verifyOtp({
+        token_hash: hashedToken,
+        type: 'magiclink',
+      });
+      if (verifyErr || !verified.session || !verified.user) {
+        res.status(500).json({ error: 'Unable to verify demo session.' });
+        return;
+      }
+      const profile = await hydrateSupabaseProfile(verified.user.id);
+      res.json({ token: verified.session.access_token, user: profile });
+      return;
+    }
+
+    let demoUser = MEMORY_STORE.users.find(
       (u) => u.id === 'usr_demo_hafsat' || u.email === demoEmail
     );
     if (!demoUser) {
@@ -455,7 +737,7 @@ async function startServer() {
         lga: 'Gusau',
         bio: 'Computer science student exploring mobile interface design and frontend web engineering.',
         avatar: 'preset:emerald',
-        interests: ['UI/UX Design', 'Web Development', 'Data Analysis'],
+        interests: ['UI/UX Design', 'Web Development', 'Cybersecurity'],
         onboardingCompleted: true,
         notificationPrefs: {
           newCourses: true,
@@ -475,24 +757,31 @@ async function startServer() {
         passwordHash: hashPassword(crypto.randomBytes(16).toString('hex')),
         createdAt: new Date().toISOString(),
       };
-      store.users.push(demoUser);
-      saveStore(store);
+      MEMORY_STORE.users.push(demoUser);
     }
     const token = signToken(demoUser.id);
     res.json({ token, user: sanitizeUser(demoUser) });
   });
 
-  // Auth: Forgot Password (issues reset code)
-  app.post('/api/auth/forgot-password', (req, res) => {
-    const body = req.body ?? {};
-    const identifierRaw = typeof body.identifier === 'string' ? body.identifier.trim() : '';
+  // Auth: Forgot Password
+  app.post('/api/auth/forgot-password', async (req, res) => {
+    const identifierRaw = typeof req.body?.identifier === 'string' ? req.body.identifier.trim() : '';
     if (!identifierRaw) {
       res.status(400).json({ error: 'Enter your registered email or phone number.' });
       return;
     }
-    const store = loadStore();
+    if (supabasePublic && identifierRaw.includes('@')) {
+      const { error } = await supabasePublic.auth.resetPasswordForEmail(identifierRaw.toLowerCase());
+      if (error) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      res.json({ message: 'A password reset link has been sent to your email address.' });
+      return;
+    }
+
     const normalizedPhone = normalizePhone(identifierRaw);
-    const user = store.users.find(
+    const user = MEMORY_STORE.users.find(
       (u) =>
         u.email === identifierRaw.toLowerCase() ||
         (normalizedPhone && u.phone === normalizedPhone)
@@ -509,7 +798,7 @@ async function startServer() {
     });
   });
 
-  // Auth: Reset Password
+  // Auth: Reset Password (preview fallback)
   app.post('/api/auth/reset-password', (req, res) => {
     const body = req.body ?? {};
     const identifierRaw = typeof body.identifier === 'string' ? body.identifier.trim() : '';
@@ -520,9 +809,8 @@ async function startServer() {
       res.status(400).json({ error: 'Valid account, 6-digit code, and new password (6+ chars) are required.' });
       return;
     }
-    const store = loadStore();
     const normalizedPhone = normalizePhone(identifierRaw);
-    const user = store.users.find(
+    const user = MEMORY_STORE.users.find(
       (u) =>
         u.email === identifierRaw.toLowerCase() ||
         (normalizedPhone && u.phone === normalizedPhone)
@@ -537,13 +825,12 @@ async function startServer() {
       return;
     }
     user.passwordHash = hashPassword(newPassword);
-    saveStore(store);
     RESET_CODES.delete(user.id);
     res.json({ message: 'Password updated successfully. You can now sign in.' });
   });
 
-  // Auth: Change Password (authenticated)
-  app.post('/api/auth/change-password', requireAuth, (req: AuthRequest, res) => {
+  // Auth: Change Password
+  app.post('/api/auth/change-password', requireAuth, async (req: AuthRequest, res) => {
     const body = req.body ?? {};
     const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
     const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
@@ -552,8 +839,20 @@ async function startServer() {
       res.status(400).json({ error: 'New password must be at least 6 characters.' });
       return;
     }
-    const store = loadStore();
-    const user = store.users.find((u) => u.id === req.authUser!.id);
+
+    if (supabaseAdmin && req.supabaseUserId) {
+      const { error } = await supabaseAdmin.auth.admin.updateUserById(req.supabaseUserId, {
+        password: newPassword,
+      });
+      if (error) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      res.json({ message: 'Password updated successfully.' });
+      return;
+    }
+
+    const user = MEMORY_STORE.users.find((u) => u.id === req.authUser!.id);
     if (!user) {
       res.status(404).json({ error: 'User not found.' });
       return;
@@ -563,20 +862,64 @@ async function startServer() {
       return;
     }
     user.passwordHash = hashPassword(newPassword);
-    saveStore(store);
     res.json({ message: 'Password updated successfully.' });
   });
 
   // Profile: Get current user
-  app.get('/api/profile', requireAuth, (req: AuthRequest, res) => {
+  app.get('/api/profile', requireAuth, async (req: AuthRequest, res) => {
+    if (supabaseAdmin && req.supabaseUserId) {
+      const user = await hydrateSupabaseProfile(req.supabaseUserId);
+      res.json({ user });
+      return;
+    }
     res.json({ user: sanitizeUser(req.authUser!) });
   });
 
   // Profile: Update personal info, avatar, interests, or notification prefs
-  app.patch('/api/profile', requireAuth, (req: AuthRequest, res) => {
+  app.patch('/api/profile', requireAuth, async (req: AuthRequest, res) => {
     const body = req.body ?? {};
-    const store = loadStore();
-    const user = store.users.find((u) => u.id === req.authUser!.id);
+
+    if (supabaseAdmin && req.supabaseUserId) {
+      const updates: Record<string, unknown> = {};
+      if (typeof body.fullName === 'string') updates.full_name = body.fullName.trim();
+      if (typeof body.email === 'string') updates.email = body.email.trim().toLowerCase();
+      if (body.phone !== undefined) updates.phone = normalizePhone(body.phone) || null;
+      if (typeof body.lga === 'string') updates.lga = body.lga.trim().slice(0, 50);
+      if (typeof body.bio === 'string') updates.bio = body.bio.trim().slice(0, 300);
+      if (typeof body.avatar === 'string') {
+        if (!isSafeAvatar(body.avatar)) {
+          res.status(400).json({ error: 'Invalid avatar format.' });
+          return;
+        }
+        updates.avatar_url = body.avatar;
+      }
+      if (Array.isArray(body.interests)) {
+        updates.interests = body.interests.filter(
+          (item: unknown): item is SkillCategory =>
+            typeof item === 'string' && VALID_CATEGORIES.has(item)
+        );
+      }
+      if (typeof body.onboardingCompleted === 'boolean') {
+        updates.onboarding_completed = body.onboardingCompleted;
+      }
+      if (body.notificationPrefs && typeof body.notificationPrefs === 'object') {
+        updates.notification_prefs = body.notificationPrefs;
+      }
+
+      const { error } = await supabaseAdmin
+        .from('profiles')
+        .update(updates)
+        .eq('id', req.supabaseUserId);
+      if (error) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      const user = await hydrateSupabaseProfile(req.supabaseUserId);
+      res.json({ user });
+      return;
+    }
+
+    const user = MEMORY_STORE.users.find((u) => u.id === req.authUser!.id);
     if (!user) {
       res.status(404).json({ error: 'User not found' });
       return;
@@ -596,7 +939,7 @@ async function startServer() {
         res.status(400).json({ error: 'Please enter a valid email address.' });
         return;
       }
-      if (store.users.some((u) => u.id !== user.id && u.email === nextEmail)) {
+      if (MEMORY_STORE.users.some((u) => u.id !== user.id && u.email === nextEmail)) {
         res.status(409).json({ error: 'Another account already uses this email address.' });
         return;
       }
@@ -649,19 +992,30 @@ async function startServer() {
       };
     }
 
-    saveStore(store);
     res.json({ user: sanitizeUser(user) });
   });
 
   // Courses: Enroll
-  app.post('/api/courses/:courseId/enroll', requireAuth, (req: AuthRequest, res) => {
+  app.post('/api/courses/:courseId/enroll', requireAuth, async (req: AuthRequest, res) => {
     const course = COURSES.find((c) => c.id === req.params.courseId);
     if (!course) {
       res.status(404).json({ error: 'Course not found.' });
       return;
     }
-    const store = loadStore();
-    const user = store.users.find((u) => u.id === req.authUser!.id);
+
+    if (supabaseAdmin && req.supabaseUserId) {
+      await supabaseAdmin
+        .from('enrollments')
+        .upsert(
+          { user_id: req.supabaseUserId, course_id: course.id },
+          { onConflict: 'user_id,course_id' }
+        );
+      const user = await hydrateSupabaseProfile(req.supabaseUserId);
+      res.json({ user });
+      return;
+    }
+
+    const user = MEMORY_STORE.users.find((u) => u.id === req.authUser!.id);
     if (!user) {
       res.status(404).json({ error: 'User not found.' });
       return;
@@ -671,13 +1025,12 @@ async function startServer() {
       if (!user.completedLessonIds[course.id]) {
         user.completedLessonIds[course.id] = [];
       }
-      saveStore(store);
     }
     res.json({ user: sanitizeUser(user) });
   });
 
-  // Courses: Toggle lesson completion & issue certificate if configured & complete
-  app.post('/api/courses/:courseId/lessons/:lessonId/complete', requireAuth, (req: AuthRequest, res) => {
+  // Courses: Complete lesson
+  app.post('/api/courses/:courseId/lessons/:lessonId/complete', requireAuth, async (req: AuthRequest, res) => {
     const course = COURSES.find((c) => c.id === req.params.courseId);
     if (!course) {
       res.status(404).json({ error: 'Course not found.' });
@@ -689,8 +1042,77 @@ async function startServer() {
       return;
     }
 
-    const store = loadStore();
-    const user = store.users.find((u) => u.id === req.authUser!.id);
+    if (supabaseAdmin && req.supabaseUserId) {
+      const completedFlag = req.body?.completed !== false;
+      await supabaseAdmin
+        .from('enrollments')
+        .upsert(
+          { user_id: req.supabaseUserId, course_id: course.id },
+          { onConflict: 'user_id,course_id' }
+        );
+      if (completedFlag) {
+        await supabaseAdmin
+          .from('lesson_progress')
+          .upsert(
+            { user_id: req.supabaseUserId, course_id: course.id, lesson_id: lesson.id },
+            { onConflict: 'user_id,course_id,lesson_id' }
+          );
+      } else {
+        await supabaseAdmin
+          .from('lesson_progress')
+          .delete()
+          .eq('user_id', req.supabaseUserId)
+          .eq('course_id', course.id)
+          .eq('lesson_id', lesson.id);
+      }
+
+      let newlyIssuedCertificate = null;
+      const { data: progressRows } = await supabaseAdmin
+        .from('lesson_progress')
+        .select('lesson_id')
+        .eq('user_id', req.supabaseUserId)
+        .eq('course_id', course.id);
+      const completedSet = new Set((progressRows || []).map((r) => r.lesson_id as string));
+      if (completedFlag && course.certificationEnabled && course.lessons.every((l) => completedSet.has(l.id))) {
+        const { data: existingCert } = await supabaseAdmin
+          .from('certificates')
+          .select('*')
+          .eq('user_id', req.supabaseUserId)
+          .eq('course_id', course.id)
+          .maybeSingle();
+        if (!existingCert) {
+          const certCode = `ZSH-${course.id.slice(0, 4).toUpperCase()}-${crypto
+            .randomBytes(3)
+            .toString('hex')
+            .toUpperCase()}`;
+          const { data: insertedCert } = await supabaseAdmin
+            .from('certificates')
+            .insert({
+              user_id: req.supabaseUserId,
+              course_id: course.id,
+              course_title: course.title,
+              category: course.category,
+              certificate_code: certCode,
+            })
+            .select('*')
+            .single();
+          if (insertedCert) {
+            newlyIssuedCertificate = {
+              courseId: insertedCert.course_id,
+              courseTitle: insertedCert.course_title,
+              category: insertedCert.category,
+              issuedAt: insertedCert.issued_at,
+              certificateCode: insertedCert.certificate_code,
+            };
+          }
+        }
+      }
+      const user = await hydrateSupabaseProfile(req.supabaseUserId);
+      res.json({ user, newlyIssuedCertificate });
+      return;
+    }
+
+    const user = MEMORY_STORE.users.find((u) => u.id === req.authUser!.id);
     if (!user) {
       res.status(404).json({ error: 'User not found.' });
       return;
@@ -729,65 +1151,132 @@ async function startServer() {
       }
     }
 
-    saveStore(store);
     res.json({ user: sanitizeUser(user), newlyIssuedCertificate });
   });
 
   // Opportunities: Toggle Save
-  app.post('/api/opportunities/:id/save', requireAuth, (req: AuthRequest, res) => {
+  app.post('/api/opportunities/:id/save', requireAuth, async (req: AuthRequest, res) => {
     const opp = OPPORTUNITIES.find((o) => o.id === req.params.id);
     if (!opp) {
       res.status(404).json({ error: 'Opportunity not found.' });
       return;
     }
-    const store = loadStore();
-    const user = store.users.find((u) => u.id === req.authUser!.id);
+
+    if (supabaseAdmin && req.supabaseUserId) {
+      const { data: existing } = await supabaseAdmin
+        .from('saved_opportunities')
+        .select('id')
+        .eq('user_id', req.supabaseUserId)
+        .eq('opportunity_id', opp.id)
+        .maybeSingle();
+      if (existing) {
+        await supabaseAdmin.from('saved_opportunities').delete().eq('id', existing.id);
+      } else {
+        await supabaseAdmin
+          .from('saved_opportunities')
+          .insert({ user_id: req.supabaseUserId, opportunity_id: opp.id });
+      }
+      const user = await hydrateSupabaseProfile(req.supabaseUserId);
+      res.json({ user });
+      return;
+    }
+
+    const user = MEMORY_STORE.users.find((u) => u.id === req.authUser!.id);
     if (!user) {
       res.status(404).json({ error: 'User not found.' });
       return;
     }
     const exists = user.savedOpportunityIds.includes(opp.id);
-    if (exists) {
-      user.savedOpportunityIds = user.savedOpportunityIds.filter((id) => id !== opp.id);
-    } else {
-      user.savedOpportunityIds.push(opp.id);
-    }
-    saveStore(store);
+    user.savedOpportunityIds = exists
+      ? user.savedOpportunityIds.filter((id) => id !== opp.id)
+      : [...user.savedOpportunityIds, opp.id];
     res.json({ user: sanitizeUser(user) });
   });
 
-  // Opportunities: Record application
-  app.post('/api/opportunities/:id/apply', requireAuth, (req: AuthRequest, res) => {
+  // Opportunities: Apply
+  app.post('/api/opportunities/:id/apply', requireAuth, async (req: AuthRequest, res) => {
     const opp = OPPORTUNITIES.find((o) => o.id === req.params.id);
     if (!opp) {
       res.status(404).json({ error: 'Opportunity not found.' });
       return;
     }
-    const store = loadStore();
-    const user = store.users.find((u) => u.id === req.authUser!.id);
+
+    if (supabaseAdmin && req.supabaseUserId) {
+      await supabaseAdmin
+        .from('opportunity_applications')
+        .upsert(
+          { user_id: req.supabaseUserId, opportunity_id: opp.id },
+          { onConflict: 'user_id,opportunity_id' }
+        );
+      const user = await hydrateSupabaseProfile(req.supabaseUserId);
+      res.json({ user });
+      return;
+    }
+
+    const user = MEMORY_STORE.users.find((u) => u.id === req.authUser!.id);
     if (!user) {
       res.status(404).json({ error: 'User not found.' });
       return;
     }
     if (!user.appliedOpportunityIds.includes(opp.id)) {
       user.appliedOpportunityIds.push(opp.id);
-      saveStore(store);
     }
     res.json({ user: sanitizeUser(user) });
   });
 
   // Community: List visible posts
-  app.get('/api/community/posts', requireAuth, (req: AuthRequest, res) => {
-    const store = loadStore();
-    const visible = store.posts
+  app.get('/api/community/posts', requireAuth, async (req: AuthRequest, res) => {
+    const viewerId = req.supabaseUserId || req.authUser!.id;
+    if (supabaseAdmin && req.supabaseUserId) {
+      const { data: posts, error } = await supabaseAdmin
+        .from('community_posts')
+        .select('*, community_replies(*), community_likes(user_id), community_reports(reporter_id)')
+        .eq('hidden_by_moderation', false)
+        .order('created_at', { ascending: false });
+      if (error) {
+        res.status(500).json({ error: error.message });
+        return;
+      }
+      res.json({
+        posts: (posts || []).map((p) => ({
+          id: p.id,
+          authorId: p.author_id || 'system-hub',
+          authorName: p.author_name,
+          authorRole: p.author_role,
+          isAnnouncement: Boolean(p.is_announcement),
+          category: p.category,
+          title: p.title,
+          body: p.body,
+          createdAt: p.created_at,
+          likes: (p.community_likes || []).map((l: { user_id: string }) => l.user_id),
+          replies: [...(p.community_replies || [])]
+            .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+            .map((r) => ({
+              id: r.id,
+              authorId: r.author_id || 'system-hub',
+              authorName: r.author_name,
+              authorRole: r.author_role,
+              body: r.body,
+              createdAt: r.created_at,
+            })),
+          reportCount: (p.community_reports || []).length,
+          reportedByMe: (p.community_reports || []).some(
+            (r: { reporter_id: string }) => r.reporter_id === viewerId
+          ),
+        })),
+      });
+      return;
+    }
+
+    const visible = MEMORY_STORE.posts
       .filter((p) => !p.hiddenByModeration)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .map((p) => sanitizePost(p, req.authUser!.id));
+      .map((p) => sanitizePost(p, viewerId));
     res.json({ posts: visible });
   });
 
   // Community: Create post
-  app.post('/api/community/posts', requireAuth, (req: AuthRequest, res) => {
+  app.post('/api/community/posts', requireAuth, async (req: AuthRequest, res) => {
     const body = req.body ?? {};
     const title = typeof body.title === 'string' ? body.title.trim() : '';
     const postBody = typeof body.body === 'string' ? body.body.trim() : '';
@@ -805,7 +1294,48 @@ async function startServer() {
       return;
     }
 
-    const store = loadStore();
+    if (supabaseAdmin && req.supabaseUserId) {
+      const { data: prof } = await supabaseAdmin
+        .from('profiles')
+        .select('full_name, lga')
+        .eq('id', req.supabaseUserId)
+        .single();
+      const { data: created, error } = await supabaseAdmin
+        .from('community_posts')
+        .insert({
+          author_id: req.supabaseUserId,
+          author_name: prof?.full_name || 'Learner',
+          author_role: `Learner · ${prof?.lga || 'Zamfara'}`,
+          category,
+          title,
+          body: postBody,
+        })
+        .select('*')
+        .single();
+      if (error || !created) {
+        res.status(400).json({ error: error?.message || 'Unable to publish post.' });
+        return;
+      }
+      res.status(201).json({
+        post: {
+          id: created.id,
+          authorId: created.author_id,
+          authorName: created.author_name,
+          authorRole: created.author_role,
+          isAnnouncement: false,
+          category: created.category,
+          title: created.title,
+          body: created.body,
+          createdAt: created.created_at,
+          likes: [],
+          replies: [],
+          reportCount: 0,
+          reportedByMe: false,
+        },
+      });
+      return;
+    }
+
     const user = req.authUser!;
     const newPost: StoredPost = {
       id: `post_${crypto.randomUUID()}`,
@@ -820,38 +1350,140 @@ async function startServer() {
       replies: [],
       reports: [],
     };
-    store.posts.unshift(newPost);
-    saveStore(store);
+    MEMORY_STORE.posts.unshift(newPost);
     res.status(201).json({ post: sanitizePost(newPost, user.id) });
   });
 
   // Community: Like post
-  app.post('/api/community/posts/:id/like', requireAuth, (req: AuthRequest, res) => {
-    const store = loadStore();
-    const post = store.posts.find((p) => p.id === req.params.id && !p.hiddenByModeration);
+  app.post('/api/community/posts/:id/like', requireAuth, async (req: AuthRequest, res) => {
+    if (supabaseAdmin && req.supabaseUserId) {
+      const postId = req.params.id;
+      const uid = req.supabaseUserId;
+      const { data: existing } = await supabaseAdmin
+        .from('community_likes')
+        .select('post_id')
+        .eq('post_id', postId)
+        .eq('user_id', uid)
+        .maybeSingle();
+      if (existing) {
+        await supabaseAdmin.from('community_likes').delete().eq('post_id', postId).eq('user_id', uid);
+      } else {
+        await supabaseAdmin.from('community_likes').insert({ post_id: postId, user_id: uid });
+      }
+      const { data: p } = await supabaseAdmin
+        .from('community_posts')
+        .select('*, community_replies(*), community_likes(user_id), community_reports(reporter_id)')
+        .eq('id', postId)
+        .single();
+      if (!p) {
+        res.status(404).json({ error: 'Post not found.' });
+        return;
+      }
+      res.json({
+        post: {
+          id: p.id,
+          authorId: p.author_id || 'system-hub',
+          authorName: p.author_name,
+          authorRole: p.author_role,
+          isAnnouncement: Boolean(p.is_announcement),
+          category: p.category,
+          title: p.title,
+          body: p.body,
+          createdAt: p.created_at,
+          likes: (p.community_likes || []).map((l: { user_id: string }) => l.user_id),
+          replies: (p.community_replies || []).map((r: Record<string, string>) => ({
+            id: r.id,
+            authorId: r.author_id || 'system-hub',
+            authorName: r.author_name,
+            authorRole: r.author_role,
+            body: r.body,
+            createdAt: r.created_at,
+          })),
+          reportCount: (p.community_reports || []).length,
+          reportedByMe: (p.community_reports || []).some(
+            (r: { reporter_id: string }) => r.reporter_id === uid
+          ),
+        },
+      });
+      return;
+    }
+
+    const post = MEMORY_STORE.posts.find((p) => p.id === req.params.id && !p.hiddenByModeration);
     if (!post) {
       res.status(404).json({ error: 'Post not found.' });
       return;
     }
     const uid = req.authUser!.id;
-    if (post.likes.includes(uid)) {
-      post.likes = post.likes.filter((id) => id !== uid);
-    } else {
-      post.likes.push(uid);
-    }
-    saveStore(store);
+    post.likes = post.likes.includes(uid)
+      ? post.likes.filter((id) => id !== uid)
+      : [...post.likes, uid];
     res.json({ post: sanitizePost(post, uid) });
   });
 
   // Community: Reply to post
-  app.post('/api/community/posts/:id/reply', requireAuth, (req: AuthRequest, res) => {
+  app.post('/api/community/posts/:id/reply', requireAuth, async (req: AuthRequest, res) => {
     const text = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
     if (text.length < 2 || text.length > 600) {
       res.status(400).json({ error: 'Reply must be 2–600 characters.' });
       return;
     }
-    const store = loadStore();
-    const post = store.posts.find((p) => p.id === req.params.id && !p.hiddenByModeration);
+
+    if (supabaseAdmin && req.supabaseUserId) {
+      const postId = req.params.id;
+      const uid = req.supabaseUserId;
+      const { data: prof } = await supabaseAdmin
+        .from('profiles')
+        .select('full_name, lga')
+        .eq('id', uid)
+        .single();
+      await supabaseAdmin.from('community_replies').insert({
+        post_id: postId,
+        author_id: uid,
+        author_name: prof?.full_name || 'Learner',
+        author_role: `Learner · ${prof?.lga || 'Zamfara'}`,
+        body: text,
+      });
+      const { data: p } = await supabaseAdmin
+        .from('community_posts')
+        .select('*, community_replies(*), community_likes(user_id), community_reports(reporter_id)')
+        .eq('id', postId)
+        .single();
+      if (!p) {
+        res.status(404).json({ error: 'Post not found.' });
+        return;
+      }
+      res.status(201).json({
+        post: {
+          id: p.id,
+          authorId: p.author_id || 'system-hub',
+          authorName: p.author_name,
+          authorRole: p.author_role,
+          isAnnouncement: Boolean(p.is_announcement),
+          category: p.category,
+          title: p.title,
+          body: p.body,
+          createdAt: p.created_at,
+          likes: (p.community_likes || []).map((l: { user_id: string }) => l.user_id),
+          replies: [...(p.community_replies || [])]
+            .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+            .map((r) => ({
+              id: r.id,
+              authorId: r.author_id || 'system-hub',
+              authorName: r.author_name,
+              authorRole: r.author_role,
+              body: r.body,
+              createdAt: r.created_at,
+            })),
+          reportCount: (p.community_reports || []).length,
+          reportedByMe: (p.community_reports || []).some(
+            (r: { reporter_id: string }) => r.reporter_id === uid
+          ),
+        },
+      });
+      return;
+    }
+
+    const post = MEMORY_STORE.posts.find((p) => p.id === req.params.id && !p.hiddenByModeration);
     if (!post) {
       res.status(404).json({ error: 'Post not found.' });
       return;
@@ -865,19 +1497,63 @@ async function startServer() {
       body: text,
       createdAt: new Date().toISOString(),
     });
-    saveStore(store);
     res.status(201).json({ post: sanitizePost(post, user.id) });
   });
 
-  // Community: Report post (Moderation & Reporting Control)
-  app.post('/api/community/posts/:id/report', requireAuth, (req: AuthRequest, res) => {
+  // Community: Report post
+  app.post('/api/community/posts/:id/report', requireAuth, async (req: AuthRequest, res) => {
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
     if (reason.length < 3 || reason.length > 250) {
       res.status(400).json({ error: 'Please select or describe a reason for reporting.' });
       return;
     }
-    const store = loadStore();
-    const post = store.posts.find((p) => p.id === req.params.id);
+
+    if (supabaseAdmin && req.supabaseUserId) {
+      const postId = req.params.id;
+      const uid = req.supabaseUserId;
+      await supabaseAdmin.from('community_reports').upsert(
+        { post_id: postId, reporter_id: uid, reason },
+        { onConflict: 'post_id,reporter_id' }
+      );
+      const { data: reports } = await supabaseAdmin
+        .from('community_reports')
+        .select('id')
+        .eq('post_id', postId);
+      const { data: postRow } = await supabaseAdmin
+        .from('community_posts')
+        .select('*')
+        .eq('id', postId)
+        .single();
+      let hidden = Boolean(postRow?.hidden_by_moderation);
+      if ((reports?.length || 0) >= 2 && postRow && !postRow.is_announcement) {
+        await supabaseAdmin
+          .from('community_posts')
+          .update({ hidden_by_moderation: true })
+          .eq('id', postId);
+        hidden = true;
+      }
+      res.json({
+        message: 'Report submitted to community moderators. Thank you for keeping discussions respectful.',
+        hidden,
+        post: {
+          id: postId,
+          authorId: postRow?.author_id || 'system-hub',
+          authorName: postRow?.author_name || '',
+          authorRole: postRow?.author_role || '',
+          category: postRow?.category || 'Question',
+          title: postRow?.title || '',
+          body: postRow?.body || '',
+          createdAt: postRow?.created_at || new Date().toISOString(),
+          likes: [],
+          replies: [],
+          reportCount: reports?.length || 1,
+          reportedByMe: true,
+        },
+      });
+      return;
+    }
+
+    const post = MEMORY_STORE.posts.find((p) => p.id === req.params.id);
     if (!post) {
       res.status(404).json({ error: 'Post not found.' });
       return;
@@ -890,11 +1566,9 @@ async function startServer() {
         createdAt: new Date().toISOString(),
       });
     }
-    // Auto-moderate if flagged by multiple learners
     if (post.reports.length >= 2 && !post.isAnnouncement) {
       post.hiddenByModeration = true;
     }
-    saveStore(store);
     res.json({
       message: 'Report submitted to community moderators. Thank you for keeping discussions respectful.',
       hidden: Boolean(post.hiddenByModeration),
@@ -903,35 +1577,74 @@ async function startServer() {
   });
 
   // Notifications: List & Mark Read
-  app.get('/api/notifications', requireAuth, (req: AuthRequest, res) => {
-    const store = loadStore();
-    const user = store.users.find((u) => u.id === req.authUser!.id)!;
-    const readSet = new Set(user.readNotificationIds || []);
-    const items: NotificationItem[] = store.notifications.map((n) => ({
+  app.get('/api/notifications', requireAuth, async (req: AuthRequest, res) => {
+    if (supabaseAdmin && req.supabaseUserId) {
+      const [notifsRes, readsRes] = await Promise.all([
+        supabaseAdmin.from('notifications').select('*').order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('notification_reads')
+          .select('notification_id')
+          .eq('user_id', req.supabaseUserId),
+      ]);
+      const readSet = new Set((readsRes.data || []).map((r) => r.notification_id as string));
+      res.json({
+        notifications: (notifsRes.data || []).map((n) => ({
+          id: n.id,
+          title: n.title,
+          message: n.message,
+          type: n.type,
+          createdAt: n.created_at,
+          targetTab: n.target_tab || undefined,
+          read: readSet.has(n.id as string),
+        })),
+      });
+      return;
+    }
+
+    const user = MEMORY_STORE.users.find((u) => u.id === req.authUser!.id);
+    const readSet = new Set(user?.readNotificationIds || []);
+    const items: NotificationItem[] = MEMORY_STORE.notifications.map((n) => ({
       ...n,
       read: readSet.has(n.id),
     }));
     res.json({ notifications: items });
   });
 
-  app.post('/api/notifications/read', requireAuth, (req: AuthRequest, res) => {
-    const store = loadStore();
-    const user = store.users.find((u) => u.id === req.authUser!.id);
+  app.post('/api/notifications/read', requireAuth, async (req: AuthRequest, res) => {
+    const targetId = typeof req.body?.id === 'string' ? req.body.id : null;
+
+    if (supabaseAdmin && req.supabaseUserId) {
+      let ids: string[] = [];
+      if (targetId) {
+        ids = [targetId];
+      } else {
+        const { data } = await supabaseAdmin.from('notifications').select('id');
+        ids = (data || []).map((n) => n.id as string);
+      }
+      if (ids.length) {
+        await supabaseAdmin.from('notification_reads').upsert(
+          ids.map((nid) => ({ user_id: req.supabaseUserId!, notification_id: nid })),
+          { onConflict: 'user_id,notification_id' }
+        );
+      }
+      res.json({ readNotificationIds: ids });
+      return;
+    }
+
+    const user = MEMORY_STORE.users.find((u) => u.id === req.authUser!.id);
     if (!user) {
       res.status(404).json({ error: 'User not found.' });
       return;
     }
-    const targetId = typeof req.body?.id === 'string' ? req.body.id : null;
     const readSet = new Set(user.readNotificationIds || []);
     if (targetId) {
       readSet.add(targetId);
     } else {
-      for (const n of store.notifications) {
+      for (const n of MEMORY_STORE.notifications) {
         readSet.add(n.id);
       }
     }
     user.readNotificationIds = Array.from(readSet);
-    saveStore(store);
     res.json({ readNotificationIds: user.readNotificationIds });
   });
 

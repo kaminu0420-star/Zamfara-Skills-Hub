@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { COURSES, OPPORTUNITIES } from './data/catalog.ts';
 import { api } from './lib/api.ts';
+import { isSupabaseConfigured } from './lib/supabase.ts';
 import type {
   AppTab,
   CertificateRecord,
@@ -85,6 +86,23 @@ export default function App() {
       .catch(() => {});
   }, [token]);
 
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    api
+      .getRestoredSession()
+      .then((session) => {
+        if (!active || !session) return;
+        setToken(session.token);
+        setUser(session.user);
+        setStage('app');
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleDemoLogin = useCallback(async () => {
     try {
       const res = await api.loginDemo();
@@ -109,7 +127,8 @@ export default function App() {
     setStage('app');
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await api.logout().catch(() => {});
     setToken(null);
     setUser(null);
     setNotifications([]);
