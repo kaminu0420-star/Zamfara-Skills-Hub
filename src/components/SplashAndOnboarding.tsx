@@ -1,8 +1,15 @@
 import { useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { HubLogo } from './BrandMark.tsx';
+import heroSkillsImage from '../assets/images/onboarding_skills_1796650708887.jpg';
 
-export function SplashScreen({ onComplete }: { onComplete: () => void }) {
+export function SplashScreen({
+  onComplete,
+  onBack,
+}: {
+  onComplete: () => void;
+  onBack?: () => void;
+}) {
   return (
     <div className="relative flex min-h-screen flex-col overflow-hidden bg-gradient-to-b from-sky-300/80 via-sky-100/75 to-emerald-50">
       {/* Subtle sunlit clouds / atmospheric backdrop */}
@@ -12,6 +19,16 @@ export function SplashScreen({ onComplete }: { onComplete: () => void }) {
       />
 
       <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col justify-between px-6 py-8 sm:py-12 lg:grid lg:grid-cols-12 lg:items-center lg:gap-10">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="absolute left-4 top-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-white/80 px-3.5 text-xs font-semibold text-[#05573C] shadow-xs hover:bg-white transition-colors lg:left-6 lg:top-6"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Back</span>
+          </button>
+        )}
         {/* Left / Top Brand & Hero Copy (matches F1 layout) */}
         <div className="flex flex-col items-center text-center lg:col-span-6 lg:items-start lg:text-left">
           <div className="flex items-center gap-3.5">
@@ -66,7 +83,7 @@ export function SplashScreen({ onComplete }: { onComplete: () => void }) {
         <div className="mt-6 flex flex-col items-center lg:col-span-6 lg:mt-0">
           <div className="w-full max-w-md overflow-hidden rounded-3xl border border-white/80 bg-white/70 shadow-lg backdrop-blur-xs">
             <img
-              src="/src/assets/images/onboarding_skills_1796650708887.jpg"
+              src={heroSkillsImage}
               alt="Young learners developing digital skills at Zamfara Skills Hub"
               referrerPolicy="no-referrer"
               className="aspect-[4/3] w-full object-cover"
@@ -212,7 +229,13 @@ const SLIDES = [
   },
 ];
 
-export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
+export function OnboardingScreen({
+  onFinish,
+  onBack,
+}: {
+  onFinish: () => void;
+  onBack?: () => void;
+}) {
   const [index, setIndex] = useState(0);
   const slide = SLIDES[index];
   const isLast = index === SLIDES.length - 1;
@@ -220,12 +243,16 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
   return (
     <div className="flex min-h-screen flex-col bg-white">
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-4 xs:px-6">
-        <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex items-center gap-2 text-left"
+        >
           <HubLogo size={32} />
           <span className="font-display text-sm font-bold text-[#05573C] xs:text-base">
             Zamfara Skills Hub
           </span>
-        </div>
+        </button>
         <button
           type="button"
           onClick={onFinish}

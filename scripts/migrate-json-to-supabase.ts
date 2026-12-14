@@ -162,12 +162,26 @@ async function run() {
     return;
   }
 
-  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
-  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const normalizeUrl = (raw?: string) =>
+    (raw || '')
+      .trim()
+      .replace(/\/(rest|auth|storage|functions)\/v1\/?$/i, '')
+      .replace(/\/+$/, '');
+  const normalizeKey = (raw?: string) =>
+    (raw || '')
+      .trim()
+      .replace(/^(key|bearer)\s+/i, '')
+      .trim();
+
+  const supabaseUrl = normalizeUrl(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL);
+  const serviceRoleKey = normalizeKey(
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY
+  );
+  const demoPassword = (process.env.DEMO_LEARNER_PASSWORD || '').trim();
 
   if (!supabaseUrl || !serviceRoleKey) {
     console.error(
-      'Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY environment variables.'
+      'Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY / SUPABASE_SECRET_KEY environment variables.'
     );
     process.exit(1);
   }
@@ -188,10 +202,12 @@ async function run() {
     const email = u.email.trim().toLowerCase();
     const cleanedPhone = normalizePhone(u.phone);
     let userId = authByEmail.get(email);
+    const isDemoAccount = email === 'kaminu0420@gmail.com' || u.id === 'usr_demo_hafsat';
 
     if (!userId) {
       const { data: created, error: createErr } = await supabase.auth.admin.createUser({
         email,
+        ...(isDemoAccount && demoPassword ? { password: demoPassword } : {}),
         email_confirm: true,
         user_metadata: {
           full_name: u.fullName.trim(),
@@ -204,6 +220,11 @@ async function run() {
       }
       userId = created.user.id;
       authByEmail.set(email, userId);
+    } else if (isDemoAccount && demoPassword) {
+      await supabase.auth.admin.updateUserById(userId, {
+        password: demoPassword,
+        email_confirm: true,
+      });
     }
 
     legacyToUuid.set(u.id, userId);

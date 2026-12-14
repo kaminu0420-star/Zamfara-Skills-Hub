@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import dotenv from 'dotenv';
 import { COURSES, OPPORTUNITIES, SKILL_CATEGORIES } from '../src/data/catalog.ts';
+
+dotenv.config();
 
 function verifyMigrationFiles() {
   const migrationsDir = path.resolve(process.cwd(), 'supabase', 'migrations');
@@ -86,6 +89,27 @@ function verifyBundleContainsNoSecrets() {
     const content = fs.readFileSync(path.join(assetsDir, file), 'utf8');
     assert.ok(!content.includes('SUPABASE_SERVICE_ROLE_KEY'), `Secret leak found in ${file}: SUPABASE_SERVICE_ROLE_KEY`);
     assert.ok(!content.includes('GEMINI_API_KEY'), `Secret leak found in ${file}: GEMINI_API_KEY`);
+    assert.ok(!content.includes('DEMO_LEARNER_PASSWORD'), `Secret leak found in ${file}: DEMO_LEARNER_PASSWORD`);
+    assert.ok(!/sb_secret_[A-Za-z0-9_]{8,}/.test(content), `Real secret key leak found in ${file}`);
+    const secretVal = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
+    if (secretVal) {
+      assert.ok(
+        !content.includes(secretVal),
+        `Service role / secret key value leaked in ${file}`
+      );
+    }
+    if (process.env.DEMO_LEARNER_PASSWORD) {
+      assert.ok(
+        !content.includes(process.env.DEMO_LEARNER_PASSWORD),
+        `Demo learner password leaked in ${file}`
+      );
+    }
+    if (process.env.GEMINI_API_KEY) {
+      assert.ok(
+        !content.includes(process.env.GEMINI_API_KEY),
+        `Gemini API key value leaked in ${file}`
+      );
+    }
   }
 }
 

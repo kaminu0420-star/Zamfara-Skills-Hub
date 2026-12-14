@@ -54,8 +54,10 @@ Deno.serve(async (req: Request) => {
       let demoUserId = existingProfile?.id as string | undefined;
 
       if (!demoUserId) {
+        const demoPassword = (Deno.env.get('DEMO_LEARNER_PASSWORD') || '').trim();
         const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
           email: demoEmail,
+          ...(demoPassword ? { password: demoPassword } : {}),
           email_confirm: true,
           user_metadata: {
             full_name: 'Khadija Aminu',

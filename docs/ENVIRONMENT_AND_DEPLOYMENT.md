@@ -14,22 +14,23 @@ This document covers configuring Supabase (PostgreSQL, Auth, Storage, Edge Funct
 ## 2. Environment Variables
 
 ### Public Client Variables (Netlify Build Environment)
-Set these in **Netlify Site Configuration -> Environment Variables** (`Scopes: Builds + Functions`):
+Set these in **Netlify Site Configuration -> Environment Variables** (`Scopes: Builds + Functions`), or install the **Netlify Supabase Extension** (Vite automatically maps `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` at build time if `VITE_*` are omitted):
 
 | Variable | Required | Exposure | Description |
 | --- | --- | --- | --- |
-| `VITE_SUPABASE_URL` | Yes | Client bundle | Your Supabase Project URL (`https://<ref>.supabase.co`) |
-| `VITE_SUPABASE_ANON_KEY` | Yes | Client bundle | Your Supabase `anon` public key |
+| `VITE_SUPABASE_URL` (or `SUPABASE_URL`) | Yes | Client bundle | Your Supabase Project URL (`https://<ref>.supabase.co`) |
+| `VITE_SUPABASE_ANON_KEY` (or `SUPABASE_PUBLISHABLE_KEY`) | Yes | Client bundle | Your Supabase `anon` / publishable public key |
 
-> **Important**: `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are baked into the Vite production bundle at build time. Trigger a **Clear cache and deploy site** in Netlify whenever you add or change them. Missing these causes production registration/login to fail instead of connecting to Supabase Auth.
+> **Important**: Public Supabase client values are baked into the Vite production bundle at build time. Trigger a **Clear cache and deploy site** in Netlify whenever you add or change them. Missing these causes production registration/login to fail instead of connecting to Supabase Auth.
 
 ### Strictly Server-Side Variables (Never prefix with `VITE_`)
 | Variable | Where Used | Description |
 | --- | --- | --- |
 | `GEMINI_API_KEY` | Netlify Functions & Supabase Edge Function secrets | Google Gemini API key (`gemini-4-hydrogen`) |
 | `SUPABASE_URL` | Netlify Functions & migration CLI | Same Supabase Project URL |
-| `SUPABASE_ANON_KEY` | Netlify Functions & Edge Functions | Supabase `anon` key for validating caller JWTs |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase Edge Functions & migration CLI only | Service role key; never exposed in frontend code |
+| `SUPABASE_PUBLISHABLE_KEY` / `SUPABASE_ANON_KEY` | Netlify Functions & Edge Functions | Public key for validating caller JWTs |
+| `SUPABASE_SECRET_KEY` / `SUPABASE_SERVICE_ROLE_KEY` | Netlify Functions, Edge Functions & migration CLI only | Secret/service role key; never exposed in frontend code |
+| `SUPABASE_JWKS_URL` | Optional Auth metadata | Supabase Auth JWKS URL (`https://<ref>.supabase.co/auth/v1/.well-known/jwks.json`) |
 
 ---
 

@@ -65,13 +65,33 @@ const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toSt
 const RESET_CODES = new Map<string, { code: string; expiresAt: number }>();
 const VALID_CATEGORIES = new Set<string>(SKILL_CATEGORIES.map((c) => c.name));
 
-const SUPABASE_URL = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
-const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-const SUPABASE_ANON_KEY = (
+function normalizeSupabaseUrl(raw?: string): string {
+  return (raw || '')
+    .trim()
+    .replace(/\/(rest|auth|storage|functions)\/v1\/?$/i, '')
+    .replace(/\/+$/, '');
+}
+
+function normalizeSupabaseKey(raw?: string): string {
+  return (raw || '')
+    .trim()
+    .replace(/^(key|bearer)\s+/i, '')
+    .trim();
+}
+
+const SUPABASE_URL = normalizeSupabaseUrl(
+  process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
+);
+const SUPABASE_SERVICE_ROLE_KEY = normalizeSupabaseKey(
+  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY
+);
+const SUPABASE_ANON_KEY = normalizeSupabaseKey(
   process.env.SUPABASE_ANON_KEY ||
-  process.env.VITE_SUPABASE_ANON_KEY ||
-  ''
-).trim();
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY
+);
+const DEMO_LEARNER_PASSWORD = (process.env.DEMO_LEARNER_PASSWORD || '').trim();
 
 const supabaseAdmin: SupabaseClient | null =
   SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
@@ -727,6 +747,7 @@ async function startServer() {
       if (!userId) {
         const { data: created, error: createErr } = await supabaseAdmin.auth.admin.createUser({
           email: demoEmail,
+          ...(DEMO_LEARNER_PASSWORD ? { password: DEMO_LEARNER_PASSWORD } : {}),
           email_confirm: true,
           user_metadata: {
             full_name: 'Khadija Aminu',

@@ -58,6 +58,9 @@ function normalizePhone(phone?: string): string | undefined {
 
 function mapSupabaseAuthError(message: string, fallback: string): string {
   const lower = message.toLowerCase();
+  if (lower.includes('could not find the table') || lower.includes('schema cache')) {
+    return 'Supabase database tables are not initialized yet. Run supabase/run_all_migrations.sql in your Supabase SQL Editor first.';
+  }
   if (lower.includes('already registered') || lower.includes('user already exists')) {
     return 'An account with this email address already exists. Please sign in instead.';
   }
@@ -108,7 +111,9 @@ export async function hydrateSupabaseUser(
   ]);
 
   if (profileRes.error) {
-    throw new Error(profileRes.error.message || 'Could not load learner profile.');
+    throw new Error(
+      mapSupabaseAuthError(profileRes.error.message || '', 'Could not load learner profile.')
+    );
   }
 
   let profile = profileRes.data;

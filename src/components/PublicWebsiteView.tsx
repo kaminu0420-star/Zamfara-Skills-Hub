@@ -25,12 +25,14 @@ export function PublicWebsiteView({
   onLogin,
   onGetStarted,
   onDemoLogin,
+  onOpenWalkthrough,
 }: {
   courses: Course[];
   opportunities: Opportunity[];
   onLogin: () => void;
   onGetStarted: () => void;
   onDemoLogin: () => void;
+  onOpenWalkthrough?: () => void;
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedSkill, setSelectedSkill] = useState<SkillCategory | 'All'>('All');
@@ -254,6 +256,18 @@ export function PublicWebsiteView({
               >
                 Preview Demo Learner Portal
               </button>
+              {onOpenWalkthrough && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={onOpenWalkthrough}
+                    className="font-semibold text-slate-700 hover:text-[#05573C] hover:underline"
+                  >
+                    App Walkthrough
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
@@ -681,6 +695,11 @@ export function PublicWebsiteView({
           <div className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-slate-800 pt-6 text-xs text-slate-500 sm:flex-row sm:items-center">
             <p>© {new Date().getFullYear()} Zamfara Skills Hub. All rights reserved.</p>
             <div className="flex items-center gap-4">
+              {onOpenWalkthrough && (
+                <button type="button" onClick={onOpenWalkthrough} className="hover:text-slate-300">
+                  App Walkthrough
+                </button>
+              )}
               <button type="button" onClick={onLogin} className="hover:text-slate-300">
                 Learner Login
               </button>

@@ -33,9 +33,9 @@ import { OpportunitiesView } from './components/OpportunitiesView.tsx';
 import { ProfileAndSettingsView } from './components/ProfileAndSettingsView.tsx';
 import { ProtectedRoute } from './components/ProtectedRoute.tsx';
 import { PublicWebsiteView } from './components/PublicWebsiteView.tsx';
-import { OnboardingScreen } from './components/SplashAndOnboarding.tsx';
+import { OnboardingScreen, SplashScreen } from './components/SplashAndOnboarding.tsx';
 
-type AppStage = 'website' | 'onboarding' | 'auth' | 'app';
+type AppStage = 'website' | 'splash' | 'onboarding' | 'auth' | 'app';
 
 function AppContent() {
   const {
@@ -215,6 +215,16 @@ function AppContent() {
           setStage('auth');
         }}
         onDemoLogin={handleDemoLogin}
+        onOpenWalkthrough={() => setStage('splash')}
+      />
+    );
+  }
+
+  if (stage === 'splash') {
+    return (
+      <SplashScreen
+        onComplete={() => setStage('onboarding')}
+        onBack={() => setStage('website')}
       />
     );
   }
@@ -226,6 +236,7 @@ function AppContent() {
           setAuthInitialMode('register');
           setStage('auth');
         }}
+        onBack={() => setStage('website')}
       />
     );
   }
