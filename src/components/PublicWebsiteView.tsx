@@ -26,6 +26,7 @@ export function PublicWebsiteView({
   onGetStarted,
   onDemoLogin,
   onOpenWalkthrough,
+  onOpenDesignStudio,
 }: {
   courses: Course[];
   opportunities: Opportunity[];
@@ -33,6 +34,7 @@ export function PublicWebsiteView({
   onGetStarted: () => void;
   onDemoLogin: () => void;
   onOpenWalkthrough?: () => void;
+  onOpenDesignStudio?: () => void;
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedSkill, setSelectedSkill] = useState<SkillCategory | 'All'>('All');
@@ -265,6 +267,18 @@ export function PublicWebsiteView({
                     className="font-semibold text-slate-700 hover:text-[#05573C] hover:underline"
                   >
                     App Walkthrough
+                  </button>
+                </>
+              )}
+              {onOpenDesignStudio && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={onOpenDesignStudio}
+                    className="font-semibold text-slate-700 hover:text-[#05573C] hover:underline"
+                  >
+                    Design Studio
                   </button>
                 </>
               )}
@@ -694,7 +708,12 @@ export function PublicWebsiteView({
 
           <div className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-slate-800 pt-6 text-xs text-slate-500 sm:flex-row sm:items-center">
             <p>© {new Date().getFullYear()} Zamfara Skills Hub. All rights reserved.</p>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
+              {onOpenDesignStudio && (
+                <button type="button" onClick={onOpenDesignStudio} className="hover:text-slate-300">
+                  Design Studio
+                </button>
+              )}
               {onOpenWalkthrough && (
                 <button type="button" onClick={onOpenWalkthrough} className="hover:text-slate-300">
                   App Walkthrough

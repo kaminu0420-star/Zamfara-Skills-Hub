@@ -1,0 +1,39 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        firestore.exists(/databases/ai-studio-zamfaraskillshub-578a1dc8-dfca-4a83-a94e-bf9e9ad9f19c/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email_verified == true && request.auth.token.email == 'kaminu0420@gmail.com')
+      );
+    }
+
+    // Course video lessons: course-videos/{categorySlug}/{lessonFile}
+    match /course-videos/{categorySlug}/{lessonFile} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin()
+        && request.resource.contentType.matches('video/mp4|video/webm|video/quicktime')
+        && request.resource.size <= 500 * 1024 * 1024;
+      allow delete: if isAdmin();
+    }
+
+    // Course thumbnails: course-thumbnails/{courseId}/{fileName}
+    match /course-thumbnails/{courseId}/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && request.resource.contentType.matches('image/jpeg|image/png|image/webp')
+        && request.resource.size <= 10 * 1024 * 1024;
+      allow delete: if isAdmin();
+    }
+  }
+}

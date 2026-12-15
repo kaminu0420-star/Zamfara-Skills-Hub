@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -5,7 +6,10 @@ import {
   Briefcase,
   ChevronRight,
   Compass,
+  Megaphone,
+  Search,
   Users,
+  X,
 } from 'lucide-react';
 import { SKILL_CATEGORIES } from '../data/catalog.ts';
 import type { AppTab, Course, Opportunity, SkillCategory, UserProfile } from '../types.ts';
@@ -53,10 +57,145 @@ export function HomeDashboardView({
     })
     .slice(0, 3);
 
+  const [searchQuery, setSearchQuery] = useState('');
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+
+  const matchedCourses = trimmedQuery
+    ? courses.filter(
+        (c) =>
+          c.title.toLowerCase().includes(trimmedQuery) ||
+          c.category.toLowerCase().includes(trimmedQuery) ||
+          c.description.toLowerCase().includes(trimmedQuery)
+      )
+    : [];
+
+  const matchedOpportunities = trimmedQuery
+    ? opportunities.filter(
+        (o) =>
+          o.title.toLowerCase().includes(trimmedQuery) ||
+          o.category.toLowerCase().includes(trimmedQuery) ||
+          o.organization.toLowerCase().includes(trimmedQuery) ||
+          o.location.toLowerCase().includes(trimmedQuery)
+      )
+    : [];
+
   const latestOpportunities = opportunities.slice(0, 3);
+
+  const announcements = [
+    {
+      id: 'ann-1',
+      title: 'Weekend Study Clinics Open in Gusau',
+      detail: 'Bring your laptop or phone for peer feedback on UI/UX and web projects.',
+      tag: 'Announcement',
+    },
+    {
+      id: 'ann-2',
+      title: 'Portfolio Review Thread Now Live',
+      detail: 'Share a link to your coursework inside the Tech Community for mentor notes.',
+      tag: 'Community',
+    },
+  ];
 
   return (
     <div className="space-y-8">
+      {/* Search Bar */}
+      <div className="relative">
+        <Search
+          className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search courses, digital skills, internships, or jobs..."
+          aria-label="Search dashboard"
+          className="min-h-[48px] w-full rounded-2xl border border-slate-200 bg-white pl-11 pr-11 text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#05573C] focus:outline-none focus:ring-2 focus:ring-[#05573C]/15"
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            aria-label="Clear search"
+            className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
+      {trimmedQuery && (
+        <section
+          aria-label="Search results"
+          className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-base font-bold text-slate-900">
+              Search Results for &ldquo;{searchQuery.trim()}&rdquo;
+            </h2>
+            <span className="text-xs text-slate-500 tabular-nums">
+              {matchedCourses.length + matchedOpportunities.length} matches
+            </span>
+          </div>
+          {matchedCourses.length === 0 && matchedOpportunities.length === 0 ? (
+            <p className="text-sm text-slate-600">
+              No matching courses or opportunities found. Try searching for &ldquo;UI/UX&rdquo;,
+              &ldquo;Web&rdquo;, &ldquo;Data&rdquo;, or &ldquo;Internship&rdquo;.
+            </p>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {matchedCourses.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-[#05573C]">Courses</p>
+                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                    {matchedCourses.slice(0, 3).map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => onSelectCourse(c)}
+                        className="flex w-full items-center justify-between gap-3 p-3 text-left hover:bg-slate-50 first:rounded-t-xl last:rounded-b-xl"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-slate-900">{c.title}</p>
+                          <p className="text-xs text-slate-500">
+                            {c.category} · {c.level}
+                          </p>
+                        </div>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {matchedOpportunities.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-[#05573C]">Opportunities</p>
+                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                    {matchedOpportunities.slice(0, 3).map((opp) => (
+                      <button
+                        key={opp.id}
+                        type="button"
+                        onClick={() => onSelectOpportunity(opp)}
+                        className="flex w-full items-center justify-between gap-3 p-3 text-left hover:bg-slate-50 first:rounded-t-xl last:rounded-b-xl"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-slate-900">
+                            {opp.title}
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            {opp.type} · {opp.location}
+                          </p>
+                        </div>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
       {/* Welcome & Progress Summary */}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 xs:p-5 sm:p-7">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
@@ -328,6 +467,40 @@ export function HomeDashboardView({
           )}
         </section>
       </div>
+
+      {/* Community Announcements */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+        <div className="mb-4 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <Megaphone className="h-5 w-5 text-[#05573C] shrink-0" />
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              Community Announcements
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenCommunity}
+            className="inline-flex min-h-[40px] items-center gap-1 text-sm font-semibold text-[#05573C] hover:underline whitespace-nowrap shrink-0"
+          >
+            <span>Open Community</span>
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {announcements.map((item) => (
+            <div
+              key={item.id}
+              className="rounded-xl border border-slate-200 bg-[#EFF7F2]/45 p-4"
+            >
+              <p className="text-xs font-medium text-[#05573C]">{item.tag}</p>
+              <h3 className="mt-1 font-display text-sm font-bold text-slate-900">
+                {item.title}
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600">{item.detail}</p>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

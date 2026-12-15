@@ -1,11 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ArrowLeft,
   Award,
   BookOpen,
   CheckCircle2,
   Circle,
-  Play,
   Video,
 } from 'lucide-react';
 import type { CertificateRecord, Course, UserProfile } from '../types.ts';
@@ -35,7 +34,8 @@ export function LearningModuleView({
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [quizChecked, setQuizChecked] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [videoPlaying, setVideoPlaying] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const [earnedCertBanner, setEarnedCertBanner] = useState<CertificateRecord | null>(
     null
   );
@@ -48,7 +48,14 @@ export function LearningModuleView({
     setActiveIndex(idx);
     setSelectedOption(null);
     setQuizChecked(false);
-    setVideoPlaying(false);
+    setPlaybackRate(1);
+  };
+
+  const handleSpeedChange = (speed: number) => {
+    setPlaybackRate(speed);
+    if (videoRef.current) {
+      videoRef.current.playbackRate = speed;
+    }
   };
 
   const handleMarkComplete = async () => {
@@ -138,37 +145,83 @@ export function LearningModuleView({
             </h1>
             <p className="mt-2 text-sm font-medium text-slate-600">{lesson.summary}</p>
 
-            {/* Video Lesson Player (when available) */}
-            {lesson.type === 'video' && lesson.videoHighlights && (
+            {/* Real HTML5 Video Lesson Player or Clean Placeholder */}
+            {lesson.videoUrl ? (
               <div className="mt-5 overflow-hidden rounded-xl border border-slate-200 bg-slate-950 text-white">
-                <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
-                  <button
-                    type="button"
-                    onClick={() => setVideoPlaying((p) => !p)}
-                    className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-600 text-white hover:bg-emerald-500 transition-colors"
-                    aria-label={videoPlaying ? 'Pause video walkthrough' : 'Play video walkthrough'}
+                <div className="relative aspect-video w-full bg-black">
+                  <video
+                    ref={videoRef}
+                    key={lesson.videoUrl}
+                    src={lesson.videoUrl}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    onLoadedMetadata={() => {
+                      if (videoRef.current) videoRef.current.playbackRate = playbackRate;
+                    }}
+                    className="h-full w-full"
                   >
-                    {videoPlaying ? <Video className="h-6 w-6" /> : <Play className="h-6 w-6 ml-0.5" />}
-                  </button>
-                  <p className="mt-3 text-sm font-semibold">
-                    {videoPlaying
-                      ? 'Playing Lesson Walkthrough — Low-Bandwidth Transcript Synced'
-                      : 'Interactive Video Walkthrough'}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-400">
-                    Optimized audio + chapter guide ({lesson.durationMinutes} min)
-                  </p>
+                    Your browser does not support HTML5 video playback.
+                  </video>
                 </div>
-                <div className="border-t border-slate-800 bg-slate-900 px-5 py-3.5">
-                  <p className="text-xs font-medium text-slate-400">Chapters</p>
-                  <ul className="mt-1.5 space-y-1 text-xs text-slate-200 font-mono">
-                    {lesson.videoHighlights.map((hl) => (
-                      <li key={hl}>{hl}</li>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900 px-4 py-2.5 text-xs">
+                  <span className="truncate text-slate-300">
+                    {lesson.videoFileName || 'Lesson Video'}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-400">Speed:</span>
+                    {[0.75, 1, 1.25, 1.5, 2].map((speed) => (
+                      <button
+                        key={speed}
+                        type="button"
+                        onClick={() => handleSpeedChange(speed)}
+                        className={`rounded-md px-2 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                          playbackRate === speed
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
+                      >
+                        {speed}x
+                      </button>
                     ))}
-                  </ul>
+                  </div>
                 </div>
+                {lesson.videoHighlights && lesson.videoHighlights.length > 0 && (
+                  <div className="border-t border-slate-800 bg-slate-900/90 px-5 py-3">
+                    <p className="text-xs font-medium text-slate-400">Chapters</p>
+                    <ul className="mt-1.5 space-y-1 text-xs text-slate-200 font-mono">
+                      {lesson.videoHighlights.map((hl) => (
+                        <li key={hl}>{hl}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
-            )}
+            ) : lesson.type === 'video' ? (
+              <div className="mt-5 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-200 text-slate-500">
+                    <Video className="h-5 w-5" />
+                  </div>
+                  <p className="mt-3 text-sm font-semibold text-slate-800">
+                    No video uploaded for this lesson yet
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Read the lesson guide below while the instructor uploads the video walkthrough.
+                  </p>
+                </div>
+                {lesson.videoHighlights && lesson.videoHighlights.length > 0 && (
+                  <div className="border-t border-slate-200 bg-white px-5 py-3.5">
+                    <p className="text-xs font-semibold text-slate-600">Planned Chapters</p>
+                    <ul className="mt-1.5 space-y-1 text-xs text-slate-700 font-mono">
+                      {lesson.videoHighlights.map((hl) => (
+                        <li key={hl}>{hl}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            ) : null}
 
             {/* Reading Material */}
             <div className="mt-6 space-y-4 text-base leading-relaxed text-slate-700">

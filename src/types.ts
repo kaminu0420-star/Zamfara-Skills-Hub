@@ -24,6 +24,10 @@ export interface Lesson {
   content: string[];
   keyTakeaways: string[];
   videoHighlights?: string[];
+  videoUrl?: string;
+  videoStoragePath?: string;
+  videoFileName?: string;
+  lessonNumber?: number;
   quizQuestion?: LessonQuiz;
 }
 
@@ -41,6 +45,8 @@ export interface Course {
   description: string;
   objectives: string[];
   imageUrl?: string;
+  imageStoragePath?: string;
+  published?: boolean;
   certificationEnabled: boolean;
   certificationRule: string;
   lessons: Lesson[];
@@ -148,6 +154,7 @@ export interface UserProfile {
   educationLevel?: string;
   avatar?: string;
   role?: 'learner' | 'moderator' | 'admin';
+  accountStatus?: 'active' | 'suspended';
   interests: SkillCategory[];
   onboardingCompleted: boolean;
   notificationPrefs: NotificationPrefs;

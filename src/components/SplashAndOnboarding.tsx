@@ -107,7 +107,11 @@ export function SplashScreen({
   );
 }
 
-function OnboardingDeveloperScene({ variant }: { variant: 'skills' | 'opportunities' }) {
+function OnboardingDeveloperScene({
+  variant,
+}: {
+  variant: 'skills' | 'opportunities' | 'future';
+}) {
   return (
     <svg
       viewBox="0 0 360 280"
@@ -145,7 +149,7 @@ function OnboardingDeveloperScene({ variant }: { variant: 'skills' | 'opportunit
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-        ) : (
+        ) : variant === 'opportunities' ? (
           <rect
             x="279"
             y="56"
@@ -154,6 +158,11 @@ function OnboardingDeveloperScene({ variant }: { variant: 'skills' | 'opportunit
             rx="3"
             stroke="white"
             strokeWidth="2.5"
+          />
+        ) : (
+          <path
+            d="M289 54L292 60.5L299 61.5L294 66.5L295.2 73.5L289 70.2L282.8 73.5L284 66.5L279 61.5L286 60.5L289 54Z"
+            fill="#FBBF24"
           />
         )}
       </g>
@@ -219,13 +228,19 @@ const SLIDES = [
     variant: 'skills' as const,
     title: 'Learn in Demand Digital Skills',
     description:
-      'Access quality training in web development, graphic design, digital marketing, data analysis and more',
+      'Access quality training in UI/UX design, web development, graphic design, digital marketing, data analysis, and cybersecurity.',
   },
   {
     variant: 'opportunities' as const,
     title: 'Access Training & Job Opportunities',
     description:
-      'Find verified training programs, scholarships, internships and job listings in Zamfara State and beyond.',
+      'Find verified training programmes, scholarships, internships, and job listings in Zamfara State and beyond.',
+  },
+  {
+    variant: 'future' as const,
+    title: 'Grow Your Future',
+    description:
+      'Track every lesson you complete, connect with peers and mentors, and build practical work toward your career goals.',
   },
 ];
 
@@ -314,7 +329,7 @@ export function OnboardingScreen({
               onClick={() => (isLast ? onFinish() : setIndex((i) => i + 1))}
               className="min-h-[54px] w-full rounded-full bg-[#05573C] px-6 text-base font-semibold text-white hover:bg-[#044731] active:scale-[0.99] transition-all"
             >
-              Next
+              {isLast ? 'Get Started' : 'Next'}
             </button>
           </div>
         </div>

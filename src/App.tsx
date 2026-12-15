@@ -5,10 +5,12 @@ import {
   Briefcase,
   Compass,
   Home,
+  ShieldCheck,
   User,
   Users,
 } from 'lucide-react';
 import { COURSES, OPPORTUNITIES } from './data/catalog.ts';
+import { adminApi } from './lib/adminApi.ts';
 import { api } from './lib/api.ts';
 import { AuthProvider, useAuth } from './contexts/AuthContext.tsx';
 import type {
@@ -33,9 +35,11 @@ import { OpportunitiesView } from './components/OpportunitiesView.tsx';
 import { ProfileAndSettingsView } from './components/ProfileAndSettingsView.tsx';
 import { ProtectedRoute } from './components/ProtectedRoute.tsx';
 import { PublicWebsiteView } from './components/PublicWebsiteView.tsx';
+import { DesignStudioView } from './components/DesignStudioView.tsx';
+import { AdminDashboardView } from './components/AdminDashboardView.tsx';
 import { OnboardingScreen, SplashScreen } from './components/SplashAndOnboarding.tsx';
 
-type AppStage = 'website' | 'splash' | 'onboarding' | 'auth' | 'app';
+type AppStage = 'website' | 'studio' | 'splash' | 'onboarding' | 'auth' | 'app' | 'admin';
 
 function AppContent() {
   const {
@@ -50,7 +54,7 @@ function AppContent() {
   } = useAuth();
 
   const [stage, setStage] = useState<AppStage>('website');
-  const [authInitialMode, setAuthInitialMode] = useState<'landing' | 'login' | 'register'>('login');
+  const [authInitialMode, setAuthInitialMode] = useState<'landing' | 'login' | 'register' | 'forgot'>('login');
 
   const [courses, setCourses] = useState<Course[]>(COURSES);
   const [opportunities, setOpportunities] = useState<Opportunity[]>(OPPORTUNITIES);
@@ -88,13 +92,23 @@ function AppContent() {
       });
   }, []);
 
+  const refreshCourses = useCallback(() => {
+    adminApi
+      .fetchMergedCatalog()
+      .then((merged) => {
+        if (merged?.length) setCourses(merged);
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     if (!token) return;
     api
       .getNotifications(token)
       .then((res) => setNotifications(res.notifications))
       .catch(() => {});
-  }, [token]);
+    refreshCourses();
+  }, [token, refreshCourses]);
 
   // Automatically enter the learner portal when an authenticated session is restored
   useEffect(() => {
@@ -216,6 +230,27 @@ function AppContent() {
         }}
         onDemoLogin={handleDemoLogin}
         onOpenWalkthrough={() => setStage('splash')}
+        onOpenDesignStudio={() => setStage('studio')}
+      />
+    );
+  }
+
+  if (stage === 'studio') {
+    return (
+      <DesignStudioView
+        onBackToWebsite={() => setStage('website')}
+        onLaunchTarget={(target) => {
+          if (target === 'splash') {
+            setStage('splash');
+          } else if (target === 'onboarding') {
+            setStage('onboarding');
+          } else if (target === 'demo') {
+            handleDemoLogin();
+          } else {
+            setAuthInitialMode(target);
+            setStage('auth');
+          }
+        }}
       />
     );
   }
@@ -256,12 +291,23 @@ function AppContent() {
   return (
     <ProtectedRoute fallback={authFallback}>
       {({ user: activeUser, token: activeToken }) => {
-        if (!activeUser.onboardingCompleted) {
+        if (!activeUser.onboardingCompleted && stage !== 'admin') {
           return (
             <ProfileSetupStep
               user={activeUser}
               token={activeToken}
               onCompleted={(updated) => setUser(updated)}
+            />
+          );
+        }
+
+        if (stage === 'admin' && activeUser.role === 'admin') {
+          return (
+            <AdminDashboardView
+              adminUser={activeUser}
+              onBackToPortal={() => setStage('app')}
+              onLogout={handleLogout}
+              onCatalogChanged={refreshCourses}
             />
           );
         }
@@ -299,6 +345,18 @@ function AppContent() {
                 </button>
 
                 <div className="flex items-center gap-1 xs:gap-1.5 sm:gap-2 shrink-0">
+                  {activeUser.role === 'admin' && (
+                    <button
+                      type="button"
+                      onClick={() => setStage('admin')}
+                      aria-label="Open Admin Dashboard"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#05573C] px-2.5 text-xs font-semibold text-white hover:bg-[#044530] transition-colors whitespace-nowrap shrink-0 sm:px-3"
+                    >
+                      <ShieldCheck className="h-4 w-4" />
+                      <span className="hidden sm:inline">Admin</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => {
@@ -387,6 +445,18 @@ function AppContent() {
                     <span className="truncate lg:hidden">Community</span>
                     <span className="hidden lg:inline">Tech Community</span>
                   </button>
+
+                  {activeUser.role === 'admin' && (
+                    <button
+                      type="button"
+                      onClick={() => setStage('admin')}
+                      className="flex min-h-[48px] w-full items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-semibold text-[#05573C] bg-[#EFF7F2] hover:bg-emerald-100 transition-colors md:flex-col lg:flex-row lg:justify-start lg:gap-3 lg:px-3.5 lg:text-sm"
+                    >
+                      <ShieldCheck className="h-4 w-4 shrink-0" />
+                      <span className="truncate lg:hidden">Admin</span>
+                      <span className="hidden lg:inline">Admin Dashboard</span>
+                    </button>
+                  )}
                 </nav>
 
                 {/* Desktop Sidebar Learner Context */}

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, hydrateSupabaseUser } from '../lib/api.ts';
-import { isSupabaseConfigured, supabase } from '../lib/supabase.ts';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from '../lib/firebase.ts';
+import { ensureFirebaseUserProfile, firebaseApi } from '../lib/firebaseApi.ts';
 import type { UserProfile } from '../types.ts';
 
 interface AuthContextValue {
@@ -20,7 +21,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [token, setToken] = useState<string | null>(null);
-  const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  const [loading, setLoading] = useState<boolean>(true);
   const [passwordRecoveryMode, setPasswordRecoveryMode] = useState<boolean>(false);
 
   const setAuthSession = useCallback((nextToken: string, nextUser: UserProfile) => {
@@ -30,20 +31,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    if (!isSupabaseConfigured || !supabase) return;
-    const { data } = await supabase.auth.getSession();
-    if (data.session?.user) {
-      const hydrated = await hydrateSupabaseUser(
-        data.session.user.id,
-        data.session.user.email
-      );
-      setToken(data.session.access_token);
-      setUser(hydrated);
+    const current = auth.currentUser;
+    if (!current) return;
+    try {
+      const [idToken, profile] = await Promise.all([
+        current.getIdToken(),
+        ensureFirebaseUserProfile(current),
+      ]);
+      setToken(idToken);
+      setUser(profile);
+    } catch {
+      // Keep existing state if transient read fails
     }
   }, []);
 
   const signOut = useCallback(async () => {
-    await api.logout().catch(() => {});
+    await firebaseApi.logout().catch(() => {});
     setToken(null);
     setUser(null);
     setPasswordRecoveryMode(false);
@@ -54,50 +57,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) {
-      setLoading(false);
-      return;
-    }
-
     let active = true;
 
-    api
-      .getRestoredSession()
-      .then((session) => {
-        if (!active || !session) return;
-        setToken(session.token);
-        setUser(session.user);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    const { data: listener } = supabase.auth.onAuthStateChange(async (event, session) => {
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (!active) return;
-      if (event === 'PASSWORD_RECOVERY') {
-        setPasswordRecoveryMode(true);
-      }
-      if (event === 'SIGNED_OUT') {
+
+      if (!fbUser) {
         setToken(null);
         setUser(null);
-        setPasswordRecoveryMode(false);
+        setLoading(false);
         return;
       }
-      if (session?.user) {
-        setToken(session.access_token);
-        try {
-          const hydrated = await hydrateSupabaseUser(session.user.id, session.user.email);
-          if (active) setUser(hydrated);
-        } catch {
-          // Profile may still be hydrating after signup; handled gracefully on retry
+
+      try {
+        const [idToken, profile] = await Promise.all([
+          fbUser.getIdToken(),
+          ensureFirebaseUserProfile(fbUser),
+        ]);
+        if (active) {
+          setToken(idToken);
+          setUser(profile);
         }
+      } catch {
+        // Profile creation/fetch may race briefly right after signup; auth screen handles explicit errors
+      } finally {
+        if (active) setLoading(false);
       }
     });
 
     return () => {
       active = false;
-      listener.subscription.unsubscribe();
+      unsubscribe();
     };
   }, []);
 
